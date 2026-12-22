@@ -63,6 +63,10 @@ public class AI.Page : Gtk.Box {
         content.append (intro);
         content.append (hardware_label);
         content.append (status_label);
+        if (AgentsSection.available ()) {
+            content.append (new Granite.HeaderLabel (_("Coding agents")));
+            content.append (new AgentsSection ());
+        }
         content.append (new Granite.HeaderLabel (_("Installed")));
         content.append (none_installed);
         content.append (framed (installed_list));

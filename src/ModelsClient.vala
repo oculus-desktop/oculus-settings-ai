@@ -1,0 +1,36 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-FileCopyrightText: 2026 Oculus Desktop
+ */
+
+[DBus (name = "com.oculusdesktop.Models1")]
+public interface AI.ModelsService : Object {
+    public abstract async string get_hardware () throws DBusError, IOError;
+    public abstract async string get_catalog () throws DBusError, IOError;
+    public abstract async string[] list_installed () throws DBusError, IOError;
+    public abstract async void install (string id) throws DBusError, IOError;
+    public abstract async void remove (string id) throws DBusError, IOError;
+    public signal void install_state (string id, string state, string message);
+}
+
+// What the page needs from the model service (oculus-modelsd, started on the first call).
+public class AI.ModelsClient : Object {
+    public ModelsService service { get; private set; }
+
+    public async bool connect_to_service () {
+        try {
+            service = yield Bus.get_proxy<ModelsService> (BusType.SESSION, "com.oculusdesktop.Models1", "/com/oculusdesktop/Models1");
+            yield service.get_hardware ();
+            return true;
+        } catch (Error e) {
+            warning ("The model service is not available: %s", e.message);
+            return false;
+        }
+    }
+
+    public static Json.Object parse (string text) throws Error {
+        var parser = new Json.Parser ();
+        parser.load_from_data (text);
+        return parser.get_root ().get_object ();
+    }
+}

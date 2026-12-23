@@ -10,8 +10,10 @@ public class AI.ModelRow : Gtk.ListBoxRow {
 
     public signal void install_clicked (string id);
     public signal void remove_clicked (string id);
+    public signal void update_clicked (string id);
 
     private Gtk.Button button;
+    private Gtk.Button update_button;
     private Gtk.Spinner spinner;
     private Gtk.Label detail;
 
@@ -58,6 +60,14 @@ public class AI.ModelRow : Gtk.ListBoxRow {
             if (installed) remove_clicked (model_id); else install_clicked (model_id);
         });
 
+        // Shown only when the mirror has a newer copy; a model is never replaced without this being clicked
+        update_button = new Gtk.Button.with_label (_("Update")) {
+            valign = CENTER,
+            visible = false
+        };
+        update_button.add_css_class (Granite.CssClass.SUGGESTED);
+        update_button.clicked.connect (() => update_clicked (model_id));
+
         var box = new Gtk.Box (HORIZONTAL, 12) {
             margin_top = 9,
             margin_bottom = 9,
@@ -66,6 +76,7 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         };
         box.append (text);
         box.append (spinner);
+        box.append (update_button);
         box.append (button);
         child = box;
     }
@@ -74,7 +85,15 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         spinner.visible = busy;
         spinner.spinning = busy;
         button.sensitive = !busy;
+        update_button.sensitive = !busy;
         if (message != null) detail.label = message;
+    }
+
+    // The mirror has a newer copy of this installed model: say so and offer the update. Nothing is downloaded yet.
+    public void offer_update () {
+        if (!installed) return;
+        update_button.visible = true;
+        detail.label = _("A newer version is available. %s").printf (detail.label);
     }
 
     private static string kind_label (string kind) {

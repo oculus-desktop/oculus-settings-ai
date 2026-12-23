@@ -137,6 +137,7 @@ public class AI.Page : Gtk.Box {
             var installed = yield client.service.list_installed ();
             var catalog = ModelsClient.parse (yield client.service.get_catalog ());
             populate (catalog, installed);
+            check_updates.begin ();
         } catch (Error e) {
             status_label.label = _("Could not read the model list: %s").printf (e.message);
             status_label.visible = true;
@@ -189,6 +190,7 @@ public class AI.Page : Gtk.Box {
                                     (uint64) m.get_int_member ("download_bytes"), fit_text, can_install, is_installed);
             row.install_clicked.connect (on_install);
             row.remove_clicked.connect (on_remove);
+            row.update_clicked.connect (on_update);
             rows[id] = row;
             if (is_installed) installed_list.append (row); else available_list.append (row);
         }
@@ -201,6 +203,31 @@ public class AI.Page : Gtk.Box {
         client.service.install.begin (id, (obj, res) => {
             try {
                 client.service.install.end (res);
+            } catch (Error e) {
+                rows[id].set_busy (false, e.message);
+                return;
+            }
+            refresh.begin ();
+        });
+    }
+
+    // Asks the service which installed models have a newer copy on the mirror. It only reports; the person decides.
+    private async void check_updates () {
+        try {
+            foreach (var id in yield client.service.check_updates ()) {
+                if (rows.has_key (id)) rows[id].offer_update ();
+            }
+        } catch (Error e) {
+            // Offline or the mirror is unreachable: no offer, nothing else changes
+            debug ("Could not check for model updates: %s", e.message);
+        }
+    }
+
+    private void on_update (string id) {
+        rows[id].set_busy (true, _("Downloading the newer version…"));
+        client.service.update.begin (id, (obj, res) => {
+            try {
+                client.service.update.end (res);
             } catch (Error e) {
                 rows[id].set_busy (false, e.message);
                 return;

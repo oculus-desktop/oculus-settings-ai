@@ -15,6 +15,8 @@ public class AI.Page : Gtk.Box {
     private Gtk.ListBox available_list;
     private Gtk.Label none_installed;
     private Gtk.Box content;
+    private GLib.Settings? ai_settings = null;
+    private Gtk.Box ai_content;
     private Gee.HashMap<string, ModelRow> rows = new Gee.HashMap<string, ModelRow> ();
 
     construct {
@@ -60,6 +62,31 @@ public class AI.Page : Gtk.Box {
             margin_start = 12,
             margin_end = 12
         };
+        var outer = content;
+        ai_content = new Gtk.Box (VERTICAL, 12);
+
+        // One switch for every AI feature, per user. Without the schema (not installed) there is no switch and AI counts as on.
+        var source = SettingsSchemaSource.get_default ();
+        if (source != null && source.lookup ("com.oculusdesktop.ai", true) != null) {
+            ai_settings = new GLib.Settings ("com.oculusdesktop.ai");
+            var use_header = new Granite.HeaderLabel (_("Use AI features")) {
+                secondary_text = _("Turns every AI feature in apps and on the desktop on or off for this account. When off, nothing AI-related is shown."),
+                hexpand = true,
+                valign = CENTER
+            };
+            var use_switch = new Gtk.Switch () {
+                valign = CENTER
+            };
+            use_header.mnemonic_widget = use_switch;
+            ai_settings.bind ("enabled", use_switch, "active", GLib.SettingsBindFlags.DEFAULT);
+            var use_row = new Gtk.Box (HORIZONTAL, 12);
+            use_row.append (use_header);
+            use_row.append (use_switch);
+            content.append (use_row);
+            ai_settings.changed["enabled"].connect (sync_enabled);
+        }
+        content.append (ai_content);
+        content = ai_content;
         content.append (intro);
         content.append (hardware_label);
         content.append (status_label);
@@ -74,13 +101,18 @@ public class AI.Page : Gtk.Box {
         content.append (framed (available_list));
 
         var scrolled = new Gtk.ScrolledWindow () {
-            child = content,
+            child = outer,
             hscrollbar_policy = NEVER,
             vexpand = true
         };
         append (scrolled);
 
+        sync_enabled ();
         refresh.begin ();
+    }
+
+    private void sync_enabled () {
+        ai_content.visible = ai_settings == null || ai_settings.get_boolean ("enabled");
     }
 
     private static Gtk.Widget framed (Gtk.Widget w) {

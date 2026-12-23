@@ -214,8 +214,14 @@ public class AI.Page : Gtk.Box {
     // Asks the service which installed models have a newer copy on the mirror. It only reports; the person decides.
     private async void check_updates () {
         try {
-            foreach (var id in yield client.service.check_updates ()) {
-                if (rows.has_key (id)) rows[id].offer_update ();
+            var updates = ModelsClient.parse_array (yield client.service.check_updates ());
+            foreach (var node in updates.get_elements ()) {
+                var u = node.get_object ();
+                var id = u.get_string_member ("id");
+                if (rows.has_key (id)) {
+                    rows[id].offer_update (u.get_int_member ("installed_at"), u.get_string_member ("installed_sha256"),
+                                           u.get_string_member ("mirror_sha256"));
+                }
             }
         } catch (Error e) {
             // Offline or the mirror is unreachable: no offer, nothing else changes

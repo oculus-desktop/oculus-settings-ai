@@ -9,7 +9,7 @@ public interface AI.ModelsService : Object {
     public abstract async string get_catalog () throws DBusError, IOError;
     public abstract async string[] list_installed () throws DBusError, IOError;
     public abstract async void install (string id) throws DBusError, IOError;
-    public abstract async string[] check_updates () throws DBusError, IOError;
+    public abstract async string check_updates () throws DBusError, IOError;
     public abstract async void update (string id) throws DBusError, IOError;
     public abstract async void remove (string id) throws DBusError, IOError;
     public signal void install_state (string id, string state, string message);
@@ -28,6 +28,12 @@ public class AI.ModelsClient : Object {
             warning ("The model service is not available: %s", e.message);
             return false;
         }
+    }
+
+    public static Json.Array parse_array (string text) throws Error {
+        var parser = new Json.Parser ();
+        parser.load_from_data (text);
+        return parser.get_root ().get_array ();
     }
 
     public static Json.Object parse (string text) throws Error {

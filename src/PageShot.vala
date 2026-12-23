@@ -3,6 +3,8 @@ int main (string[] args) {
     var out_path = args.length > 1 ? args[1] : "page.png";
     Gtk.init ();
     Granite.init ();
+    // Granite follows the settings daemon, which an off-screen session does not have: PAGE_SHOT_DARK=1 asks for dark
+    if (Environment.get_variable ("PAGE_SHOT_DARK") != null) Gtk.Settings.get_default ().gtk_application_prefer_dark_theme = true;
     var loop = new MainLoop ();
 
     var window = new Gtk.Window () {

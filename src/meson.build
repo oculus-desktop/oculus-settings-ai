@@ -38,7 +38,7 @@ if get_option('screenshot')
         dependencies: [
             dependency('glib-2.0'), dependency('gio-2.0'), dependency('gobject-2.0'),
             dependency('granite-7'), dependency('gtk4'), dependency('libadwaita-1'),
-            dependency('json-glib-1.0'), dependency('gee-0.8'),
+            dependency('json-glib-1.0'), dependency('gee-0.8'), dependency('graphene-gobject-1.0'),
         ]
     )
 endif

@@ -110,6 +110,9 @@ public class AI.ProviderRow : Gtk.Box {
     private Gtk.Button cli_open;
     private Gtk.Entry code_entry;
     private Gtk.Button code_send;
+    private Gtk.Frame sheet;
+    private Gtk.Label sheet_wait;
+    private bool sending = false;
     private string login_url = "";
     private bool busy = false;
 
@@ -188,26 +191,79 @@ public class AI.ProviderRow : Gtk.Box {
             // Claude through the person's plan: set up, sign in, test, sign out. No key, no terminal.
             cli_button = new Gtk.Button.with_label ("");
             cli_button.clicked.connect (on_cli_button);
+            // The sign-in sheet: two steps, the second being the code the sign-in page shows
             cli_cancel = new Gtk.Button.with_label (_("Cancel"));
-            cli_cancel.clicked.connect (() => { client.service.cancel_claude_login.begin (); });
-            cli_open = new Gtk.Button.with_label (_("Open sign-in page"));
+            cli_cancel.clicked.connect (() => {
+                client.service.cancel_claude_login.begin ();
+                code_entry.text = "";
+            });
+            cli_open = new Gtk.Button.with_label (_("Open sign-in page")) {
+                halign = START
+            };
+            cli_open.add_css_class (Granite.CssClass.SUGGESTED);
             cli_open.clicked.connect (() => { Gtk.show_uri (null, login_url, Gdk.CURRENT_TIME); });
             code_entry = new Gtk.Entry () {
-                placeholder_text = _("Code from the sign-in page, if it shows one"),
-                hexpand = true
+                placeholder_text = _("Paste the code here"),
+                hexpand = true,
+                width_chars = 30,
+                input_purpose = FREE_FORM
             };
-            code_send = new Gtk.Button.with_label (_("Send code"));
-            code_send.clicked.connect (() => {
-                var code = code_entry.text;
-                code_entry.text = "";
-                client.service.claude_login_code.begin (code, (o, r) => {
-                    try { client.service.claude_login_code.end (r); } catch (Error e) { say (clean (e.message)); }
-                });
-            });
-            keys.append (code_entry);
-            keys.append (code_send);
-            keys.append (cli_open);
-            keys.append (cli_cancel);
+            code_entry.add_css_class ("monospace");
+            code_entry.changed.connect (() => { code_send.sensitive = code_entry.text.strip ().length > 0 && !sending; });
+            code_entry.activate.connect (send_code);
+            code_send = new Gtk.Button.with_label (_("Continue")) {
+                sensitive = false
+            };
+            code_send.add_css_class (Granite.CssClass.SUGGESTED);
+            code_send.clicked.connect (send_code);
+
+            var step1 = new Gtk.Label (_("1. Sign in to your Claude account in your browser.")) {
+                halign = START,
+                wrap = true,
+                xalign = 0
+            };
+            sheet_wait = new Gtk.Label (_("Getting the sign-in page ready…")) {
+                halign = START
+            };
+            sheet_wait.add_css_class (Granite.CssClass.DIM);
+            var step2 = new Gtk.Label (_("2. The page then shows a code. Copy it and paste it here.")) {
+                halign = START,
+                wrap = true,
+                xalign = 0,
+                margin_top = 6
+            };
+            var code_row = new Gtk.Box (HORIZONTAL, 6);
+            code_row.append (code_entry);
+            code_row.append (code_send);
+            var sheet_box = new Gtk.Box (VERTICAL, 6) {
+                margin_top = 12,
+                margin_bottom = 12,
+                margin_start = 12,
+                margin_end = 12
+            };
+            sheet_box.append (step1);
+            sheet_box.append (cli_open);
+            sheet_box.append (sheet_wait);
+            sheet_box.append (step2);
+            sheet_box.append (code_row);
+            var sheet_foot = new Gtk.Box (HORIZONTAL, 6) {
+                margin_top = 6
+            };
+            var sheet_note = new Gtk.Label (_("The code only works once and is passed straight to Claude. It is not saved.")) {
+                halign = START,
+                hexpand = true,
+                wrap = true,
+                xalign = 0
+            };
+            sheet_note.add_css_class (Granite.CssClass.DIM);
+            sheet_foot.append (sheet_note);
+            sheet_foot.append (cli_cancel);
+            sheet_box.append (sheet_foot);
+            sheet = new Gtk.Frame (null) {
+                child = sheet_box,
+                margin_start = 44,
+                visible = false
+            };
             keys.append (test_button);
             keys.append (cli_button);
             client.service.claude_login.connect (on_login_event);
@@ -226,6 +282,7 @@ public class AI.ProviderRow : Gtk.Box {
         };
         box.append (head);
         box.append (keys);
+        if (kind == "cli") box.append (sheet);
         append (new Gtk.Frame (null) { child = box });
 
         loading = false;
@@ -257,12 +314,32 @@ public class AI.ProviderRow : Gtk.Box {
             cli_button.label = _("Sign out");
         }
         cli_button.sensitive = !busy;
-        cli_open.visible = login_url != "";
-        cli_cancel.visible = signing_in;
-        code_entry.visible = signing_in;
-        code_send.visible = signing_in;
+        sheet.visible = signing_in;
+        cli_open.sensitive = login_url != "";
+        sheet_wait.label = sending ? _("Checking the code…") : _("Getting the sign-in page ready…");
+        sheet_wait.visible = signing_in && (login_url == "" || sending);
+        code_entry.sensitive = !sending;
+        code_send.sensitive = code_entry.text.strip ().length > 0 && !sending;
+        cli_button.visible = !signing_in;
         test_button.visible = has_key;
         test_button.sensitive = has_key;
+    }
+
+    private void send_code () {
+        var code = code_entry.text.strip ();
+        if (code == "" || sending) return;
+        sending = true;
+        code_entry.text = "";
+        sync ();
+        client.service.claude_login_code.begin (code, (o, r) => {
+            try {
+                client.service.claude_login_code.end (r);
+            } catch (Error e) {
+                sending = false;
+                say (clean (e.message));
+                sync ();
+            }
+        });
     }
 
     private void on_cli_button () {
@@ -301,6 +378,7 @@ public class AI.ProviderRow : Gtk.Box {
         } else {
             login_url = "";
             busy = false;
+            sending = false;
             if (st == "done") {
                 has_key = true;
                 say ("");

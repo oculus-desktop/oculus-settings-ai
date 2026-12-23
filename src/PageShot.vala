@@ -15,7 +15,7 @@ int main (string[] args) {
     window.present ();
 
     Timeout.add_seconds (4, () => {
-        var paintable = new Gtk.WidgetPaintable (window.child);
+        var paintable = new Gtk.WidgetPaintable (window);
         var snapshot = new Gtk.Snapshot ();
         paintable.snapshot (snapshot, window.get_width (), window.get_height ());
         var node = snapshot.free_to_node ();

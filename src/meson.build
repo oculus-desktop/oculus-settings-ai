@@ -1,5 +1,6 @@
 plug_files = files(
     'AgentsSection.vala',
+    'CloudSection.vala',
     'ModelsClient.vala',
     'ModelRow.vala',
     'Page.vala',
@@ -31,7 +32,7 @@ shared_module(
 if get_option('screenshot')
     executable(
         'page-shot',
-        files('AgentsSection.vala', 'ModelsClient.vala', 'ModelRow.vala', 'Page.vala', 'PageShot.vala'),
+        files('AgentsSection.vala', 'CloudSection.vala', 'ModelsClient.vala', 'ModelRow.vala', 'Page.vala', 'PageShot.vala'),
         config_file,
         dependencies: [
             dependency('glib-2.0'), dependency('gio-2.0'), dependency('gobject-2.0'),

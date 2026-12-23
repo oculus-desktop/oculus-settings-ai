@@ -12,6 +12,13 @@ public interface AI.ModelsService : Object {
     public abstract async string check_updates () throws DBusError, IOError;
     public abstract async void update (string id) throws DBusError, IOError;
     public abstract async void remove (string id) throws DBusError, IOError;
+    // Cloud providers. Keys go in here and never come back out: the service keeps them in the keyring.
+    public abstract async string get_providers () throws DBusError, IOError;
+    public abstract async void set_provider_key (string provider, string key) throws DBusError, IOError;
+    public abstract async void clear_provider_key (string provider) throws DBusError, IOError;
+    public abstract async void set_provider_enabled (string provider, bool on) throws DBusError, IOError;
+    public abstract async void set_cloud_enabled (bool on) throws DBusError, IOError;
+    public abstract async string test_provider (string provider) throws DBusError, IOError;
     public signal void install_state (string id, string state, string message);
 }
 

@@ -87,7 +87,7 @@ public class AI.CloudSection : Gtk.Box {
         if (!origin.has_prefix ("cloud:")) return origin;
         switch (origin.substring (6)) {
             case "anthropic": return _("Claude");
-            case "google": return _("Gemini");
+            case "gemini": return _("Gemini");
             case "openai": return _("GPT");
             case "xai": return _("Grok");
             default: return origin.substring (6);

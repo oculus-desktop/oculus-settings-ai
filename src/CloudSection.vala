@@ -88,6 +88,7 @@ public class AI.CloudSection : Gtk.Box {
         switch (origin.substring (6)) {
             case "anthropic": return _("Claude");
             case "gemini": return _("Gemini");
+            case "claude": return _("Claude (your plan)");
             case "openai": return _("GPT");
             case "xai": return _("Grok");
             default: return origin.substring (6);

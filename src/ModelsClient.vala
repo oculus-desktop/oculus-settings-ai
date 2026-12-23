@@ -19,6 +19,13 @@ public interface AI.ModelsService : Object {
     public abstract async void set_provider_enabled (string provider, bool on) throws DBusError, IOError;
     public abstract async void set_cloud_enabled (bool on) throws DBusError, IOError;
     public abstract async string test_provider (string provider) throws DBusError, IOError;
+    // Claude through the person's own plan (the vendor's program, signed in by the person)
+    public abstract async void install_claude () throws DBusError, IOError;
+    public abstract async void start_claude_login () throws DBusError, IOError;
+    public abstract async void claude_login_code (string code) throws DBusError, IOError;
+    public abstract async void cancel_claude_login () throws DBusError, IOError;
+    public abstract async void sign_out_claude () throws DBusError, IOError;
+    public signal void claude_login (string state, string url);
     public signal void install_state (string id, string state, string message);
 }
 

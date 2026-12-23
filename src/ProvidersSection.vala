@@ -20,7 +20,7 @@ public class AI.ProvidersSection : Gtk.Box {
         spacing = 12;
 
         var header = new Granite.HeaderLabel (_("Cloud providers")) {
-            secondary_text = _("Use an AI service on the internet with your own API key. The provider bills you for it; it does not use a chat subscription. Nothing is sent until an app asks and you agree.")
+            secondary_text = _("Use an AI service on the internet. An API key you paste is billed by the provider; Claude can use your Claude plan instead. Nothing is sent until an app asks and you agree.")
         };
         header.hexpand = true;
         header.valign = CENTER;
@@ -103,6 +103,15 @@ public class AI.ProviderRow : Gtk.Box {
     private Gtk.Label state;
     private AI.NoteFunc say;
     private bool loading = true;
+    private string kind = "key";
+    private bool installed = false;
+    private Gtk.Button cli_button;
+    private Gtk.Button cli_cancel;
+    private Gtk.Button cli_open;
+    private Gtk.Entry code_entry;
+    private Gtk.Button code_send;
+    private string login_url = "";
+    private bool busy = false;
 
     private static Gtk.CssProvider? mark_css = null;
 
@@ -155,6 +164,8 @@ public class AI.ProviderRow : Gtk.Box {
         head.append (text);
         head.append (on_switch);
 
+        kind = p.has_member ("kind") ? p.get_string_member ("kind") : "key";
+        installed = p.has_member ("installed") && p.get_boolean_member ("installed");
         key_entry = new Gtk.PasswordEntry () {
             hexpand = true,
             show_peek_icon = true,
@@ -173,10 +184,39 @@ public class AI.ProviderRow : Gtk.Box {
         var keys = new Gtk.Box (HORIZONTAL, 6) {
             margin_start = 44
         };
-        keys.append (key_entry);
-        keys.append (save_button);
-        keys.append (test_button);
-        keys.append (remove_button);
+        if (kind == "cli") {
+            // Claude through the person's plan: set up, sign in, test, sign out. No key, no terminal.
+            cli_button = new Gtk.Button.with_label ("");
+            cli_button.clicked.connect (on_cli_button);
+            cli_cancel = new Gtk.Button.with_label (_("Cancel"));
+            cli_cancel.clicked.connect (() => { client.service.cancel_claude_login.begin (); });
+            cli_open = new Gtk.Button.with_label (_("Open sign-in page"));
+            cli_open.clicked.connect (() => { Gtk.show_uri (null, login_url, Gdk.CURRENT_TIME); });
+            code_entry = new Gtk.Entry () {
+                placeholder_text = _("Code from the sign-in page, if it shows one"),
+                hexpand = true
+            };
+            code_send = new Gtk.Button.with_label (_("Send code"));
+            code_send.clicked.connect (() => {
+                var code = code_entry.text;
+                code_entry.text = "";
+                client.service.claude_login_code.begin (code, (o, r) => {
+                    try { client.service.claude_login_code.end (r); } catch (Error e) { say (clean (e.message)); }
+                });
+            });
+            keys.append (code_entry);
+            keys.append (code_send);
+            keys.append (cli_open);
+            keys.append (cli_cancel);
+            keys.append (test_button);
+            keys.append (cli_button);
+            client.service.claude_login.connect (on_login_event);
+        } else {
+            keys.append (key_entry);
+            keys.append (save_button);
+            keys.append (test_button);
+            keys.append (remove_button);
+        }
 
         var box = new Gtk.Box (VERTICAL, 6) {
             margin_top = 8,
@@ -193,11 +233,82 @@ public class AI.ProviderRow : Gtk.Box {
     }
 
     private void sync () {
+        if (kind == "cli") {
+            sync_cli ();
+            return;
+        }
         state.label = has_key ? _("Key saved in your keyring") : _("No key yet");
         save_button.label = has_key ? _("Replace") : _("Save");
         save_button.sensitive = key_entry.text.length > 0;
         test_button.sensitive = has_key;
         remove_button.sensitive = has_key;
+    }
+
+    private void sync_cli () {
+        var signing_in = login_url != "" || (busy && installed);
+        if (!installed) {
+            state.label = busy ? _("Setting up Claude…") : _("Not set up yet. Setup downloads Claude from Anthropic.");
+            cli_button.label = _("Set up Claude");
+        } else if (!has_key) {
+            state.label = signing_in ? _("Finish signing in in your browser") : _("Not signed in");
+            cli_button.label = _("Sign in");
+        } else {
+            state.label = _("Signed in. Uses your Claude plan's limits, not API billing.");
+            cli_button.label = _("Sign out");
+        }
+        cli_button.sensitive = !busy;
+        cli_open.visible = login_url != "";
+        cli_cancel.visible = signing_in;
+        code_entry.visible = signing_in;
+        code_send.visible = signing_in;
+        test_button.visible = has_key;
+        test_button.sensitive = has_key;
+    }
+
+    private void on_cli_button () {
+        busy = true;
+        sync ();
+        if (!installed) {
+            client.service.install_claude.begin ((o, r) => {
+                try {
+                    client.service.install_claude.end (r);
+                    installed = true;
+                    say ("");
+                } catch (Error e) {
+                    say (clean (e.message));
+                }
+                busy = false;
+                sync ();
+            });
+        } else if (!has_key) {
+            login_url = "";
+            client.service.start_claude_login.begin ((o, r) => {
+                try { client.service.start_claude_login.end (r); say (""); } catch (Error e) { busy = false; say (clean (e.message)); }
+                sync ();
+            });
+        } else {
+            client.service.sign_out_claude.begin ((o, r) => {
+                try { client.service.sign_out_claude.end (r); has_key = false; on_switch.active = false; say (""); } catch (Error e) { say (clean (e.message)); }
+                busy = false;
+                sync ();
+            });
+        }
+    }
+
+    private void on_login_event (string st, string url) {
+        if (st == "url") {
+            login_url = url;
+        } else {
+            login_url = "";
+            busy = false;
+            if (st == "done") {
+                has_key = true;
+                say ("");
+            } else {
+                say (_("Signing in did not finish. Try again."));
+            }
+        }
+        sync ();
     }
 
     private void on_toggled () {

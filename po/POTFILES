@@ -1,4 +1,6 @@
 src/AgentsSection.vala
 src/ModelRow.vala
 src/Page.vala
+src/ToolsModel.vala
+src/ToolsSection.vala
 src/Plug.vala

@@ -26,11 +26,21 @@ int main (string[] args) {
     // Granite follows the settings daemon, which an off-screen session does not have: PAGE_SHOT_DARK=1 asks for dark
     if (Environment.get_variable ("PAGE_SHOT_DARK") != null) Gtk.Settings.get_default ().gtk_application_prefer_dark_theme = true;
     var loop = new MainLoop ();
+    // PAGE_SHOT_TOOLS shows only the Tools page; these choices stand in for ones the person made
+    if (Environment.get_variable ("PAGE_SHOT_TOOLS") != null) {
+        var ai = new GLib.Settings ("com.oculusdesktop.ai");
+        var map = ai.get_value ("tool-permissions");
+        map = AI.Tools.set_choice (map, "com.oculusdesktop.mail", "calendar.write", "allow");
+        map = AI.Tools.set_choice (map, "com.oculusdesktop.web", "page.read", "never");
+        ai.set_value ("tool-permissions", map);
+    }
 
     var window = new Gtk.Window () {
         default_width = 760,
         default_height = int.parse (Environment.get_variable ("PAGE_SHOT_HEIGHT") ?? "700"),
-        child = new AI.Page ()
+        child = Environment.get_variable ("PAGE_SHOT_TOOLS") != null
+            ? (Gtk.Widget) new Gtk.ScrolledWindow () { child = new AI.ToolsSection () { margin_top = 12, margin_bottom = 12, margin_start = 12, margin_end = 12 }, hscrollbar_policy = Gtk.PolicyType.NEVER }
+            : (Gtk.Widget) new AI.Page ()
     };
     window.present ();
 

@@ -96,6 +96,7 @@ public class AI.Page : Gtk.Box {
         }
         content.append (new ProvidersSection ());
         content.append (new CloudSection ());
+        content.append (new ToolsSection ());
         content.append (new Granite.HeaderLabel (_("Installed")));
         content.append (none_installed);
         content.append (framed (installed_list));

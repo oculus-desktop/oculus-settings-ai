@@ -28,3 +28,4 @@ config_file = configure_file(
 
 subdir('src')
 subdir('po')
+subdir('tests')

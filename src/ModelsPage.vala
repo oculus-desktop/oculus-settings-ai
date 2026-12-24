@@ -100,7 +100,7 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
         if (hw.get_boolean_member ("npu")) parts.add (_("an AI accelerator (NPU)"));
         var text = _("This computer has %s.").printf (string.joinv (", ", parts.to_array ()));
         if (hw.get_string_member ("power") == "battery") {
-            text += " " + _("It is on battery, so the graphics card is not used for models.");
+            text += " " + _("It is on battery: models that use the graphics card draw about 60 W while they answer, so the battery will not last long.");
         }
         return text;
     }

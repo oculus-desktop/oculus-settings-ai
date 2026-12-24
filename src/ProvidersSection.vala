@@ -10,7 +10,8 @@
  */
 public class AI.ProvidersSection : Gtk.Box {
     private ModelsClient client = new ModelsClient ();
-    private Gtk.Switch master;
+    // The page header shows this switch (the page is activatable) and keeps it in step
+    public Gtk.Switch master { get; private set; }
     private Gtk.Box rows;
     private Gtk.Label note;
     private bool loading = false;
@@ -19,19 +20,9 @@ public class AI.ProvidersSection : Gtk.Box {
         orientation = VERTICAL;
         spacing = 12;
 
-        var header = new Granite.HeaderLabel (_("Cloud providers")) {
-            secondary_text = _("Use an AI service on the internet. An API key you paste is billed by the provider; Claude can use your Claude plan instead. Nothing is sent until an app asks and you agree.")
-        };
-        header.hexpand = true;
-        header.valign = CENTER;
         master = new Gtk.Switch () {
             valign = CENTER
         };
-        header.mnemonic_widget = master;
-        var top = new Gtk.Box (HORIZONTAL, 12);
-        top.append (header);
-        top.append (master);
-        append (top);
 
         note = new Gtk.Label ("") {
             halign = START,
@@ -53,6 +44,10 @@ public class AI.ProvidersSection : Gtk.Box {
             });
         });
         map.connect (() => reload.begin ());
+    }
+
+    public static string description () {
+        return _("Use an AI service on the internet. An API key you paste is billed by the provider; Claude can use your Claude plan instead. Nothing is sent until an app asks and you agree.");
     }
 
     private void show_note (string text) {

@@ -19,12 +19,35 @@ Gtk.ScrolledWindow? find_scroller (Gtk.Widget w) {
     return null;
 }
 
+delegate Switchboard.Plug PlugFunc (Module module);
+
+// PAGE_SHOT_PLUG=/path/to/plug.so shows that plug's widget instead, to compare AI Settings with another plug
+Switchboard.Plug? kept_plug = null;
+
+Gtk.Widget? other_plug (string path) {
+    var module = Module.open (path, ModuleFlags.LAZY);
+    void* sym = null;
+    if (module == null || !module.symbol ("get_plug", out sym)) {
+        warning ("cannot load plug %s: %s", path, Module.error ());
+        return null;
+    }
+    kept_plug = ((PlugFunc) sym) (module);
+    module.make_resident ();
+    return kept_plug.get_widget ();
+}
+
 int main (string[] args) {
     var out_path = args.length > 1 ? args[1] : "page.png";
     Gtk.init ();
     Granite.init ();
     // Granite follows the settings daemon, which an off-screen session does not have: PAGE_SHOT_DARK=1 asks for dark
     if (Environment.get_variable ("PAGE_SHOT_DARK") != null) Gtk.Settings.get_default ().gtk_application_prefer_dark_theme = true;
+    var gs = Gtk.Settings.get_default ();
+    // The portal in an off-screen session answers with Adwaita defaults and wins over settings.ini
+    if (Environment.get_variable ("PAGE_SHOT_ICON_THEME") != null) {
+        gs.gtk_icon_theme_name = Environment.get_variable ("PAGE_SHOT_ICON_THEME");
+        gs.gtk_font_name = "Inter 9";
+    }
     var loop = new MainLoop ();
     // PAGE_SHOT_TOOLS shows only the Tools page; these choices stand in for ones the person made
     if (Environment.get_variable ("PAGE_SHOT_TOOLS") != null) {
@@ -36,12 +59,17 @@ int main (string[] args) {
     }
 
     var window = new Gtk.Window () {
-        default_width = 760,
+        default_width = int.parse (Environment.get_variable ("PAGE_SHOT_WIDTH") ?? "1000"),
         default_height = int.parse (Environment.get_variable ("PAGE_SHOT_HEIGHT") ?? "700"),
-        child = Environment.get_variable ("PAGE_SHOT_TOOLS") != null
+        child = Environment.get_variable ("PAGE_SHOT_PLUG") != null
+            ? other_plug (Environment.get_variable ("PAGE_SHOT_PLUG"))
+            : Environment.get_variable ("PAGE_SHOT_TOOLS") != null
             ? (Gtk.Widget) new Gtk.ScrolledWindow () { child = new AI.ToolsSection () { margin_top = 12, margin_bottom = 12, margin_start = 12, margin_end = 12 }, hscrollbar_policy = Gtk.PolicyType.NEVER }
             : (Gtk.Widget) new AI.Page ()
     };
+    // PAGE_SHOT_PAGE=models|providers|tools|general picks the sidebar page
+    var shown = window.child as AI.Page;
+    if (shown != null && Environment.get_variable ("PAGE_SHOT_PAGE") != null) shown.show_page (Environment.get_variable ("PAGE_SHOT_PAGE"));
     window.present ();
 
     // PAGE_SHOT_CLICK="Sign in": presses that button first, to show what it leads to

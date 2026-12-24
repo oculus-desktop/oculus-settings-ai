@@ -4,262 +4,166 @@
  */
 
 /**
- * Local AI models: what this PC can run, the models installed, and the ones that can be installed. Everything is
- * done by the model service (oculus-modelsd); nothing here talks to the network.
+ * AI Settings, laid out like the other settings: a sidebar of pages, each a Switchboard.SettingsPage with the
+ * standard header (icon, title, description, and a switch where the page has one).
  */
 public class AI.Page : Gtk.Box {
-    private ModelsClient client = new ModelsClient ();
-    private Gtk.Label hardware_label;
-    private Gtk.Label status_label;
-    private Gtk.ListBox installed_list;
-    private Gtk.ListBox available_list;
-    private Gtk.Label none_installed;
-    private Gtk.Box content;
+    private Gtk.Stack stack;
+    private Switchboard.SettingsSidebar sidebar;
     private GLib.Settings? ai_settings = null;
-    private Gtk.Box ai_content;
-    private Gee.HashMap<string, ModelRow> rows = new Gee.HashMap<string, ModelRow> ();
+    private Gee.ArrayList<Gtk.Stack> gates = new Gee.ArrayList<Gtk.Stack> ();
+    private GeneralPage general;
 
     construct {
         orientation = VERTICAL;
 
-        var intro = new Granite.HeaderLabel (_("Local AI")) {
-            secondary_text = _("Models run on this computer. What you ask them stays here unless you choose a model that runs elsewhere.")
-        };
-
-        hardware_label = new Gtk.Label ("") {
-            halign = START,
-            xalign = 0,
-            wrap = true
-        };
-        hardware_label.add_css_class (Granite.CssClass.DIM);
-
-        status_label = new Gtk.Label ("") {
-            halign = START,
-            xalign = 0,
-            wrap = true,
-            visible = false
-        };
-
-        installed_list = new Gtk.ListBox () {
-            selection_mode = NONE
-        };
-        installed_list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
-        none_installed = new Gtk.Label (_("No models installed yet")) {
-            halign = START,
-            xalign = 0,
-            visible = false
-        };
-        none_installed.add_css_class (Granite.CssClass.DIM);
-
-        available_list = new Gtk.ListBox () {
-            selection_mode = NONE
-        };
-        available_list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
-
-        content = new Gtk.Box (VERTICAL, 12) {
-            margin_top = 12,
-            margin_bottom = 12,
-            margin_start = 12,
-            margin_end = 12
-        };
-        var outer = content;
-        ai_content = new Gtk.Box (VERTICAL, 12);
+        stack = new Gtk.Stack ();
 
         // One switch for every AI feature, per user. Without the schema (not installed) there is no switch and AI counts as on.
         var source = SettingsSchemaSource.get_default ();
         if (source != null && source.lookup ("com.oculusdesktop.ai", true) != null) {
             ai_settings = new GLib.Settings ("com.oculusdesktop.ai");
-            var use_header = new Granite.HeaderLabel (_("Use AI features")) {
-                secondary_text = _("Turns every AI feature in apps and on the desktop on or off for this account. When off, nothing AI-related is shown."),
-                hexpand = true,
-                valign = CENTER
-            };
-            var use_switch = new Gtk.Switch () {
-                valign = CENTER
-            };
-            use_header.mnemonic_widget = use_switch;
-            ai_settings.bind ("enabled", use_switch, "active", GLib.SettingsBindFlags.DEFAULT);
-            var use_row = new Gtk.Box (HORIZONTAL, 12);
-            use_row.append (use_header);
-            use_row.append (use_switch);
-            content.append (use_row);
             ai_settings.changed["enabled"].connect (sync_enabled);
         }
-        content.append (ai_content);
-        content = ai_content;
-        content.append (intro);
-        content.append (hardware_label);
-        content.append (status_label);
-        if (AgentsSection.available ()) {
-            content.append (new Granite.HeaderLabel (_("Coding agents")));
-            content.append (new AgentsSection ());
-        }
-        content.append (new ProvidersSection ());
-        content.append (new CloudSection ());
-        content.append (new ToolsSection ());
-        content.append (new Granite.HeaderLabel (_("Installed")));
-        content.append (none_installed);
-        content.append (framed (installed_list));
-        content.append (new Granite.HeaderLabel (_("Available")));
-        content.append (framed (available_list));
 
-        var scrolled = new Gtk.ScrolledWindow () {
-            child = outer,
-            hscrollbar_policy = NEVER,
+        general = new GeneralPage (ai_settings);
+        stack.add_titled (general, "general", general.title);
+        stack.add_titled (gate (new ModelsPage ()), "models", _("Models"));
+        stack.add_titled (gate (new ProvidersPage ()), "providers", _("Cloud Providers"));
+        stack.add_titled (gate (new ToolsPage ()), "tools", _("Tools"));
+
+        sidebar = new Switchboard.SettingsSidebar (stack) {
+            show_title_buttons = true
+        };
+
+        var paned = new Gtk.Paned (HORIZONTAL) {
+            start_child = sidebar,
+            end_child = stack,
+            resize_start_child = false,
+            shrink_end_child = false,
+            shrink_start_child = false,
             vexpand = true
         };
-        append (scrolled);
 
+        // Remember the sidebar width the same way the other settings do
+        var sss = SettingsSchemaSource.get_default ().lookup ("io.elementary.settings", true);
+        if (sss != null && sss.has_key ("sidebar-position")) {
+            var settings = new Settings ("io.elementary.settings");
+            settings.bind ("sidebar-position", paned, "position", DEFAULT);
+        }
+
+        append (paned);
         sync_enabled ();
-        refresh.begin ();
+    }
+
+    /** Shows one of the pages by its id: general, models, providers or tools */
+    public void show_page (string name) {
+        if (stack.get_child_by_name (name) != null) stack.visible_child_name = name;
+    }
+
+    // While AI is off, the pages that only matter when it is on say so instead of showing their settings
+    private Gtk.Widget gate (Switchboard.SettingsPage page) {
+        var inner = page.child;
+        page.child = null;
+        var off = new Granite.Placeholder (_("AI Features Are Off")) {
+            description = _("Turn on “Use AI features” in AI Features to use this page."),
+            icon = new ThemedIcon ("preferences-desktop-ai"),
+            vexpand = true,
+            hexpand = true
+        };
+        var gated = new Gtk.Stack ();
+        gated.add_named (inner, "on");
+        gated.add_named (off, "off");
+        page.child = gated;
+        gates.add (gated);
+        return page;
     }
 
     private void sync_enabled () {
-        ai_content.visible = ai_settings == null || ai_settings.get_boolean ("enabled");
+        var on = ai_settings == null || ai_settings.get_boolean ("enabled");
+        foreach (var gated in gates) gated.visible_child_name = on ? "on" : "off";
+    }
+}
+
+/** The switch for every AI feature, and the coding agent controls */
+public class AI.GeneralPage : Switchboard.SettingsPage {
+    public GLib.Settings? ai_settings { get; construct; }
+
+    public GeneralPage (GLib.Settings? ai_settings) {
+        Object (
+            title: _("AI Features"),
+            icon: new ThemedIcon ("preferences-desktop-ai"),
+            activatable: ai_settings != null,
+            ai_settings: ai_settings,
+            description: _("Turns every AI feature in apps and on the desktop on or off for this account. When off, nothing AI-related is shown.")
+        );
     }
 
-    private static Gtk.Widget framed (Gtk.Widget w) {
-        var frame = new Gtk.Frame (null) {
-            child = w
-        };
-        return frame;
-    }
-
-    public async void refresh () {
-        if (!yield client.connect_to_service ()) {
-            status_label.label = _("The model service could not be started.");
-            status_label.visible = true;
-            return;
+    construct {
+        var box = new Gtk.Box (VERTICAL, 24);
+        if (AgentsSection.available ()) {
+            var agents = new Gtk.Box (VERTICAL, 12);
+            agents.append (new Granite.HeaderLabel (_("Coding Agents")));
+            agents.append (new AgentsSection ());
+            box.append (agents);
+            if (ai_settings != null) ai_settings.bind ("enabled", agents, "visible", GLib.SettingsBindFlags.GET);
         }
-        status_label.visible = false;
-        client.service.install_state.connect (on_install_state);
-
-        try {
-            var hardware = ModelsClient.parse (yield client.service.get_hardware ());
-            hardware_label.label = describe (hardware);
-            var installed = yield client.service.list_installed ();
-            var catalog = ModelsClient.parse (yield client.service.get_catalog ());
-            populate (catalog, installed);
-            check_updates.begin ();
-        } catch (Error e) {
-            status_label.label = _("Could not read the model list: %s").printf (e.message);
-            status_label.visible = true;
+        if (ai_settings == null) {
+            status = _("On");
+            status_type = StatusType.SUCCESS;
+        } else {
+            ai_settings.bind ("enabled", status_switch, "active", GLib.SettingsBindFlags.DEFAULT);
+            status_switch.notify["active"].connect (update_status);
+            update_status ();
         }
+        child = box;
     }
 
-    private static string describe (Json.Object hw) {
-        var parts = new Gee.ArrayList<string> ();
-        foreach (var node in hw.get_array_member ("gpus").get_elements ()) {
-            var gpu = node.get_object ();
-            parts.add (_("%s with %s of memory").printf (gpu.get_string_member ("name"), format_size (gpu.get_int_member ("vram_bytes"))));
-        }
-        parts.add (_("%s of system memory").printf (format_size (hw.get_int_member ("ram_bytes"))));
-        if (hw.get_boolean_member ("npu")) parts.add (_("an AI accelerator (NPU)"));
-        var text = _("This computer has %s.").printf (string.joinv (", ", parts.to_array ()));
-        if (hw.get_string_member ("power") == "battery") {
-            text += " " + _("It is on battery, so the graphics card is not used for models.");
-        }
-        return text;
+    private void update_status () {
+        status = status_switch.active ? _("On") : _("Off");
+        status_type = status_switch.active ? StatusType.SUCCESS : StatusType.OFFLINE;
+    }
+}
+
+/** Cloud providers (key or plan sign-in) and what each app may do with models elsewhere */
+public class AI.ProvidersPage : Switchboard.SettingsPage {
+    public ProvidersPage () {
+        Object (
+            title: _("Cloud Providers"),
+            icon: new ThemedIcon ("preferences-system-network"),
+            activatable: true,
+            description: ProvidersSection.description ()
+        );
     }
 
-    private void populate (Json.Object catalog, string[] installed) {
-        rows.clear ();
-        for (var child = installed_list.get_first_child (); child != null; child = installed_list.get_first_child ()) installed_list.remove (child);
-        for (var child = available_list.get_first_child (); child != null; child = available_list.get_first_child ()) available_list.remove (child);
-
-        foreach (var node in catalog.get_array_member ("models").get_elements ()) {
-            var m = node.get_object ();
-            var id = m.get_string_member ("id");
-            var fit = m.get_object_member ("fit");
-            var placement = fit.get_string_member ("placement");
-            var is_installed = id in installed;
-
-            string fit_text;
-            switch (placement) {
-                case "npu": fit_text = _("Runs on the AI accelerator"); break;
-                case "gpu": fit_text = _("Runs on the graphics card"); break;
-                case "gpu-offload": fit_text = _("Runs on the graphics card, using some system memory (slower)"); break;
-                case "cpu": fit_text = _("Runs on the processor (slow)"); break;
-                default:
-                    fit_text = _("Needs more memory than this computer has");
-                    if (fit.has_member ("suggestion")) {
-                        fit_text += ". " + _("Try “%s”").printf (fit.get_string_member ("suggestion"));
-                    }
-                    break;
-            }
-
-            var can_install = placement != "none" && m.get_string_member ("redistributable") == "yes";
-            var row = new ModelRow (id, m.get_string_member ("name"), m.get_string_member ("kind"),
-                                    (uint64) m.get_int_member ("download_bytes"), fit_text, can_install, is_installed);
-            row.install_clicked.connect (on_install);
-            row.remove_clicked.connect (on_remove);
-            row.update_clicked.connect (on_update);
-            rows[id] = row;
-            if (is_installed) installed_list.append (row); else available_list.append (row);
-        }
-        none_installed.visible = installed_list.get_first_child () == null;
-        installed_list.get_parent ().visible = !none_installed.visible;
+    construct {
+        var providers = new ProvidersSection ();
+        var box = new Gtk.Box (VERTICAL, 24);
+        box.append (providers);
+        box.append (new CloudSection ());
+        child = box;
+        providers.master.bind_property ("active", status_switch, "active", BIDIRECTIONAL | SYNC_CREATE);
+        status_switch.notify["active"].connect (update_status);
+        update_status ();
     }
 
-    private void on_install (string id) {
-        rows[id].set_busy (true);
-        client.service.install.begin (id, (obj, res) => {
-            try {
-                client.service.install.end (res);
-            } catch (Error e) {
-                rows[id].set_busy (false, e.message);
-                return;
-            }
-            refresh.begin ();
-        });
+    private void update_status () {
+        status = status_switch.active ? _("On") : _("Off");
+        status_type = status_switch.active ? StatusType.SUCCESS : StatusType.OFFLINE;
+    }
+}
+
+/** What each app's tools may do */
+public class AI.ToolsPage : Switchboard.SettingsPage {
+    public ToolsPage () {
+        Object (
+            title: _("Tools"),
+            icon: new ThemedIcon ("applications-utilities"),
+            description: ToolsSection.description ()
+        );
     }
 
-    // Asks the service which installed models have a newer copy on the mirror. It only reports; the person decides.
-    private async void check_updates () {
-        try {
-            var updates = ModelsClient.parse_array (yield client.service.check_updates ());
-            foreach (var node in updates.get_elements ()) {
-                var u = node.get_object ();
-                var id = u.get_string_member ("id");
-                if (rows.has_key (id)) {
-                    rows[id].offer_update (u.get_int_member ("installed_at"), u.get_string_member ("installed_sha256"),
-                                           u.get_string_member ("mirror_sha256"));
-                }
-            }
-        } catch (Error e) {
-            // Offline or the mirror is unreachable: no offer, nothing else changes
-            debug ("Could not check for model updates: %s", e.message);
-        }
-    }
-
-    private void on_update (string id) {
-        rows[id].set_busy (true, _("Downloading the newer version…"));
-        client.service.update.begin (id, (obj, res) => {
-            try {
-                client.service.update.end (res);
-            } catch (Error e) {
-                rows[id].set_busy (false, e.message);
-                return;
-            }
-            refresh.begin ();
-        });
-    }
-
-    private void on_remove (string id) {
-        rows[id].set_busy (true);
-        client.service.remove.begin (id, (obj, res) => {
-            try {
-                client.service.remove.end (res);
-            } catch (Error e) {
-                rows[id].set_busy (false, e.message);
-                return;
-            }
-            refresh.begin ();
-        });
-    }
-
-    private void on_install_state (string id, string state, string message) {
-        if (!rows.has_key (id)) return;
-        if (state == "failed") rows[id].set_busy (false, message);
+    construct {
+        child = new ToolsSection (null, false);
     }
 }

@@ -6,6 +6,7 @@ plug_files = files(
     'ModelRow.vala',
     'ToolsModel.vala',
     'ToolsSection.vala',
+    'ModelsPage.vala',
     'Page.vala',
     'Plug.vala'
 )
@@ -35,12 +36,12 @@ shared_module(
 if get_option('screenshot')
     executable(
         'page-shot',
-        files('AgentsSection.vala', 'CloudSection.vala', 'ModelsClient.vala', 'ProvidersSection.vala', 'ModelRow.vala', 'ToolsModel.vala', 'ToolsSection.vala', 'Page.vala', 'PageShot.vala'),
+        files('AgentsSection.vala', 'CloudSection.vala', 'ModelsClient.vala', 'ProvidersSection.vala', 'ModelRow.vala', 'ToolsModel.vala', 'ToolsSection.vala', 'ModelsPage.vala', 'Page.vala', 'PageShot.vala'),
         config_file,
         dependencies: [
             dependency('glib-2.0'), dependency('gio-2.0'), dependency('gobject-2.0'),
             dependency('granite-7'), dependency('gtk4'), dependency('libadwaita-1'),
-            dependency('json-glib-1.0'), dependency('gee-0.8'), dependency('graphene-gobject-1.0'),
+            dependency('json-glib-1.0'), dependency('gee-0.8'), dependency('graphene-gobject-1.0'), switchboard_dep,
         ]
     )
 endif

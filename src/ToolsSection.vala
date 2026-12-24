@@ -21,7 +21,11 @@ public class AI.ToolsSection : Gtk.Box {
                Path.build_filename (Environment.get_user_data_dir (), "oculus-marble", "tools");
     }
 
-    public ToolsSection (string? dir = null) {
+    public static string description () {
+        return _("What apps may do for you when you ask them to use AI. Reading and suggesting run on their own; anything that changes something asks you first unless you allow it here.");
+    }
+
+    public ToolsSection (string? dir = null, bool with_header = true) {
         Object (orientation: Gtk.Orientation.VERTICAL, spacing: 12);
         this.dir = dir ?? default_dir ();
 
@@ -33,9 +37,11 @@ public class AI.ToolsSection : Gtk.Box {
             }
         }
 
-        append (new Granite.HeaderLabel (_("Tools")) {
-            secondary_text = _("What apps may do for you when you ask them to use AI. Reading and suggesting run on their own; anything that changes something asks you first unless you allow it here.")
-        });
+        if (with_header) {
+            append (new Granite.HeaderLabel (_("Tools")) {
+                secondary_text = description ()
+            });
+        }
 
         empty = new Gtk.Label (_("Apps list the tools they offer here after you first use AI in them.")) {
             halign = START, xalign = 0, wrap = true

@@ -159,11 +159,18 @@ public class AI.AgentsSection : Gtk.Box {
     }
 
     private Gtk.Widget agent_row (Entry entry) {
-        var header = new Granite.HeaderLabel (entry.name) {
-            secondary_text = "%s · %s".printf (state_text (entry.state), local_text (entry)),
-            hexpand = true
+        // Two plain labels in a box centred on the icon: Granite's header label leaves room above its text, which put the
+        // icon higher than the words
+        var title = new Gtk.Label ("<b>%s</b>".printf (Markup.escape_text (entry.name))) { halign = START, xalign = 0, use_markup = true };
+        var detail = new Gtk.Label ("%s · %s".printf (state_text (entry.state), local_text (entry))) {
+            halign = START, xalign = 0, wrap = true
         };
-        var box = new Gtk.Box (HORIZONTAL, 12);
+        detail.add_css_class (Granite.STYLE_CLASS_SMALL_LABEL);
+        detail.add_css_class (Granite.STYLE_CLASS_DIM_LABEL);
+        var header = new Gtk.Box (VERTICAL, 1) { hexpand = true, valign = CENTER };
+        header.append (title);
+        header.append (detail);
+        var box = new Gtk.Box (HORIZONTAL, 12) { margin_top = 6, margin_bottom = 6 };
         // The icon theme has oculus-agent-<id> for each agent in the catalog; an agent added later without one shows a generic icon
         box.append (new Gtk.Image.from_icon_name ("oculus-agent-" + entry.id) { pixel_size = 32, valign = CENTER });
         box.append (header);

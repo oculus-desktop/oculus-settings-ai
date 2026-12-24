@@ -7,40 +7,65 @@
  * The coding agent controls: which agent opens with the shortcut, whether a snapshot is taken before one runs without
  * asking, and whether agents are pointed at the models on this computer. These are the settings of oculus-agent;
  * the section is left out when it is not installed.
+ *
+ * It also lists every agent oculus-agent knows (it prints the list as JSON), says whether each is installed and
+ * signed in, and installs or signs in on a terminal, where the person can see and answer what the agent asks.
  */
 public class AI.AgentsSection : Gtk.Box {
     private const string SCHEMA = "com.oculusdesktop.agent";
-    private const string[] AGENT_IDS = { "claude", "codex", "opencode" };
 
     public static bool available () {
         var source = SettingsSchemaSource.get_default ();
         return source != null && source.lookup (SCHEMA, true) != null;
     }
 
+    private struct Entry {
+        public string id;
+        public string name;
+        public string state;
+        public string local;
+        public string? local_note;
+    }
+
+    private GLib.Settings settings;
+    private Gtk.DropDown agent_dropdown;
+    private Gtk.Box agent_rows;
+    private Entry[] entries = {};
+    private bool updating = false;
+    // Looked at again for a while after a terminal was opened for an agent, until its state changes
+    private uint watch_id = 0;
+
+    private static string program () {
+        return Environment.get_variable ("OCULUS_AGENT_PROGRAM") ?? "oculus-agent";
+    }
+
     construct {
         orientation = VERTICAL;
         spacing = 12;
 
-        var settings = new Settings (SCHEMA);
+        settings = new GLib.Settings (SCHEMA);
 
-        var agent_dropdown = new Gtk.DropDown.from_strings ({ "Claude Code", "Codex", "OpenCode" }) {
+        agent_dropdown = new Gtk.DropDown (new Gtk.StringList (null), null) {
             halign = END,
             valign = CENTER,
             hexpand = true
         };
-        var current = settings.get_string ("default-agent");
-        for (var i = 0; i < AGENT_IDS.length; i++) {
-            if (AGENT_IDS[i] == current) agent_dropdown.selected = i;
-        }
         agent_dropdown.notify["selected"].connect (() => {
-            settings.set_string ("default-agent", AGENT_IDS[agent_dropdown.selected]);
+            if (updating || agent_dropdown.selected >= entries.length) return;
+            settings.set_string ("default-agent", entries[agent_dropdown.selected].id);
         });
 
         append (row (
             _("Default agent"),
-            _("Opens with %s. Agents are not installed by Oculus Desktop.").printf ("<b>Super</b> + <b>Shift</b> + <b>A</b>"),
+            _("Opens with %s.").printf ("<b>Super</b> + <b>Shift</b> + <b>A</b>"),
             agent_dropdown
         ));
+
+        agent_rows = new Gtk.Box (VERTICAL, 6) {
+            margin_start = 12,
+            margin_bottom = 6
+        };
+        append (agent_rows);
 
         var snapshot_switch = new Gtk.Switch () {
             halign = END,
@@ -62,9 +87,133 @@ public class AI.AgentsSection : Gtk.Box {
         settings.bind ("use-local-models", local_switch, "active", DEFAULT);
         append (row (
             _("Use the models on this computer"),
-            _("Agents are pointed at the local model service while they run."),
+            _("Agents that can are set up to use them while they run, and nothing of their own is changed. The others keep using their own models."),
             local_switch
         ));
+
+        refresh.begin ();
+    }
+
+    /** Asks oculus-agent which agents there are and where each stands, then shows them. */
+    private async void refresh () {
+        try {
+            var launcher = new SubprocessLauncher (SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_SILENCE);
+            var child = launcher.spawnv ({ program (), "--list", "--json" });
+            string? output = null;
+            yield child.communicate_utf8_async (null, null, out output, null);
+            if (output == null) return;
+            var parser = new Json.Parser ();
+            parser.load_from_data (output);
+            Entry[] list = {};
+            parser.get_root ().get_array ().foreach_element ((array, i, node) => {
+                var o = node.get_object ();
+                list += Entry () {
+                    id = o.get_string_member ("id"),
+                    name = o.get_string_member ("name"),
+                    state = o.get_string_member ("state"),
+                    local = o.get_string_member ("local"),
+                    local_note = o.has_member ("local_note") ? o.get_string_member ("local_note") : null
+                };
+            });
+            entries = list;
+            show_entries ();
+        } catch (Error e) {
+            warning ("Could not list the coding agents: %s", e.message);
+        }
+    }
+
+    private void show_entries () {
+        updating = true;
+        var names = new Gtk.StringList (null);
+        var current = settings.get_string ("default-agent");
+        uint selected = 0;
+        for (var i = 0; i < entries.length; i++) {
+            names.append (entries[i].name);
+            if (entries[i].id == current) selected = i;
+        }
+        agent_dropdown.model = names;
+        agent_dropdown.selected = selected;
+        updating = false;
+
+        for (var child = agent_rows.get_first_child (); child != null; child = agent_rows.get_first_child ()) {
+            agent_rows.remove (child);
+        }
+        foreach (var entry in entries) agent_rows.append (agent_row (entry));
+    }
+
+    private static string state_text (string state) {
+        switch (state) {
+            case "signed-in": return _("Ready");
+            case "not-signed-in": return _("Installed, not signed in");
+            case "not-installed": return _("Not installed");
+            default: return _("Installed");
+        }
+    }
+
+    private static string local_text (Entry e) {
+        switch (e.local) {
+            case "yes": return _("Can use the models on this computer");
+            case "untested": return _("Can use the models on this computer (not tested)");
+            default: return e.local_note ?? _("Uses its own models only");
+        }
+    }
+
+    private Gtk.Widget agent_row (Entry entry) {
+        var header = new Granite.HeaderLabel (entry.name) {
+            secondary_text = "%s · %s".printf (state_text (entry.state), local_text (entry)),
+            hexpand = true
+        };
+        var box = new Gtk.Box (HORIZONTAL, 12);
+        box.append (header);
+
+        // Both open a terminal: an install can take a while, and signing in asks the person things only they can answer
+        if (entry.state == "not-installed") {
+            var install = new Gtk.Button.with_label (_("Install")) { valign = CENTER };
+            install.add_css_class (Granite.STYLE_CLASS_SUGGESTED_ACTION);
+            install.clicked.connect (() => open_terminal (entry, "--install"));
+            box.append (install);
+        } else if (entry.state == "not-signed-in") {
+            var sign_in = new Gtk.Button.with_label (_("Sign In")) { valign = CENTER };
+            sign_in.add_css_class (Granite.STYLE_CLASS_SUGGESTED_ACTION);
+            sign_in.clicked.connect (() => open_terminal (entry, "--login"));
+            box.append (sign_in);
+        }
+        return box;
+    }
+
+    private void open_terminal (Entry entry, string action) {
+        try {
+            var terminal = Environment.get_variable ("OCULUS_AGENT_TERMINAL") ?? "com.oculusdesktop.terminal";
+            new Subprocess.newv ({ terminal, "-e", program (), action, "--agent", entry.id }, SubprocessFlags.NONE);
+        } catch (Error e) {
+            warning ("Could not open a terminal: %s", e.message);
+            return;
+        }
+        watch (entry.id, entry.state);
+    }
+
+    // The terminal runs on its own, so look again until this agent's state is different, for a few minutes at most
+    private void watch (string id, string was) {
+        if (watch_id != 0) Source.remove (watch_id);
+        var polls = 0;
+        watch_id = Timeout.add_seconds (4, () => {
+            polls++;
+            refresh.begin ((o, r) => {
+                refresh.end (r);
+                foreach (var e in entries) {
+                    if (e.id == id && e.state != was) polls = 1000;
+                }
+            });
+            if (polls >= 45 || polls >= 1000) {
+                watch_id = 0;
+                return Source.REMOVE;
+            }
+            return Source.CONTINUE;
+        });
+    }
+
+    ~AgentsSection () {
+        if (watch_id != 0) Source.remove (watch_id);
     }
 
     private static Gtk.Widget row (string title, string subtitle, Gtk.Widget control) {

@@ -105,6 +105,12 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
         return text;
     }
 
+    private static bool only_npu (Json.Object model) {
+        if (!model.has_member ("devices")) return false;
+        var devices = model.get_array_member ("devices");
+        return devices.get_length () == 1 && devices.get_string_element (0) == "npu";
+    }
+
     private void populate (Json.Object catalog, string[] installed) {
         rows.clear ();
         for (var child = installed_list.get_first_child (); child != null; child = installed_list.get_first_child ()) installed_list.remove (child);
@@ -117,6 +123,9 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
             var placement = fit.get_string_member ("placement");
             var is_installed = id in installed;
 
+            // A model for the AI accelerator is no choice on a PC without one: leave it out, unless it is already installed
+            if (placement == "none" && !is_installed && only_npu (m)) continue;
+
             string fit_text;
             switch (placement) {
                 case "npu": fit_text = _("Runs on the AI accelerator"); break;
@@ -124,7 +133,10 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
                 case "gpu-offload": fit_text = _("Runs on the graphics card, using some system memory (slower)"); break;
                 case "cpu": fit_text = _("Runs on the processor (slow)"); break;
                 default:
-                    fit_text = _("Needs more memory than this computer has");
+                    var reason = fit.has_member ("reason") ? fit.get_string_member ("reason") : "";
+                    fit_text = reason.contains ("battery")
+                        ? _("Needs the graphics card, which is not used on battery")
+                        : _("Needs more memory than this computer has");
                     if (fit.has_member ("suggestion")) {
                         fit_text += ". " + _("Try “%s”").printf (fit.get_string_member ("suggestion"));
                     }

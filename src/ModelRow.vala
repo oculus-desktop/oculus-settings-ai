@@ -105,7 +105,8 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         var dialog = new Granite.MessageDialog (
             _("Update “%s”?").printf (model_name),
             _("This downloads %s and replaces the installed copy when it is done. The current copy keeps working until then.").printf (format_size (download_bytes)),
-            new ThemedIcon ("software-update-available")
+            new ThemedIcon ("software-update-available"),
+            Gtk.ButtonsType.NONE
         ) {
             modal = true,
             transient_for = get_root () as Gtk.Window
@@ -113,6 +114,9 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         dialog.add_button (_("Cancel"), Gtk.ResponseType.CANCEL);
         var go = (Gtk.Button) dialog.add_button (_("Download and Update"), Gtk.ResponseType.ACCEPT);
         go.add_css_class (Granite.CssClass.SUGGESTED);
+        // Focus the button, not the title text (which would show selected)
+        dialog.set_default_response (Gtk.ResponseType.ACCEPT);
+        go.grab_focus ();
         dialog.response.connect ((response) => {
             dialog.destroy ();
             if (response == Gtk.ResponseType.ACCEPT) update_clicked (model_id);

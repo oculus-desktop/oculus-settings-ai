@@ -164,6 +164,8 @@ public class AI.AgentsSection : Gtk.Box {
             hexpand = true
         };
         var box = new Gtk.Box (HORIZONTAL, 12);
+        // The icon theme has oculus-agent-<id> for each agent in the catalog; an agent added later without one shows a generic icon
+        box.append (new Gtk.Image.from_icon_name ("oculus-agent-" + entry.id) { pixel_size = 32, valign = CENTER });
         box.append (header);
 
         // Both open a terminal: an install can take a while, and signing in asks the person things only they can answer

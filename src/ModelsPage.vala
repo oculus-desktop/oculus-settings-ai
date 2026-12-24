@@ -15,6 +15,7 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
     private Gtk.ListBox available_list;
     private Gtk.Label none_installed;
     private Gee.HashMap<string, ModelRow> rows = new Gee.HashMap<string, ModelRow> ();
+    private bool following = false;
 
     public ModelsPage () {
         Object (
@@ -75,7 +76,12 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
             return;
         }
         status_label.visible = false;
-        client.service.install_state.connect (on_install_state);
+        // Once: the page is refreshed again whenever an install ends
+        if (!following) {
+            following = true;
+            client.service.install_state.connect (on_install_state);
+            client.service.install_progress.connect (on_install_progress);
+        }
 
         try {
             var hardware = ModelsClient.parse (yield client.service.get_hardware ());
@@ -83,6 +89,7 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
             var installed = yield client.service.list_installed ();
             var catalog = ModelsClient.parse (yield client.service.get_catalog ());
             populate (catalog, installed);
+            yield show_installs ();
             check_updates.begin ();
         } catch (Error e) {
             status_label.label = _("Could not read the model list: %s").printf (e.message);
@@ -147,6 +154,7 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
             var row = new ModelRow (id, m.get_string_member ("name"), m.get_string_member ("kind"),
                                     (uint64) m.get_int_member ("download_bytes"), fit_text, can_install, is_installed);
             row.install_clicked.connect (on_install);
+            row.cancel_clicked.connect (on_cancel);
             row.remove_clicked.connect (on_remove);
             row.update_clicked.connect (on_update);
             rows[id] = row;
@@ -157,16 +165,59 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
         status = none_installed.visible ? _("None installed") : _("Installed");
     }
 
-    private void on_install (string id) {
-        rows[id].set_busy (true);
-        client.service.install.begin (id, (obj, res) => {
-            try {
-                client.service.install.end (res);
-            } catch (Error e) {
-                rows[id].set_busy (false, e.message);
+    // Installs that were started elsewhere (another app, an earlier visit to this page) show on their rows at once
+    private async void show_installs () {
+        try {
+            var list = ModelsClient.parse (yield client.service.get_installs ());
+            foreach (var node in list.get_array_member ("installs").get_elements ()) show_install (node.get_object ());
+        } catch (Error e) {
+            debug ("Could not read the installs: %s", e.message);
+        }
+    }
+
+    private void show_install (Json.Object o) {
+        var id = o.get_string_member ("id");
+        if (!rows.has_key (id)) return;
+        rows[id].show_install (o.get_string_member ("state"), o.get_int_member ("done"), o.get_int_member ("total"),
+                               o.get_int_member ("speed"), o.get_string_member ("message"));
+    }
+
+    private void on_install_progress (string id, string json) {
+        try {
+            var o = ModelsClient.parse (json);
+            var state = o.get_string_member ("state");
+            if (state == "cancelled") {
+                if (rows.has_key (id)) rows[id].clear_install ();
                 return;
             }
-            refresh.begin ();
+            show_install (o);
+            // The model is there now (or the update replaced it): the lists are rebuilt
+            if (state == "done") refresh.begin ();
+        } catch (Error e) {
+            debug ("Unreadable install progress: %s", e.message);
+        }
+    }
+
+    // The download is the service's: asking returns at once, and the progress arrives as it goes on, here or from another
+    // app. Nothing waits on the download, so nothing can time out.
+    private void on_install (string id) {
+        rows[id].set_busy (true);
+        client.service.start_install.begin (id, (obj, res) => {
+            try {
+                client.service.start_install.end (res);
+            } catch (Error e) {
+                rows[id].set_busy (false, e.message);
+            }
+        });
+    }
+
+    private void on_cancel (string id) {
+        client.service.cancel_install.begin (id, (obj, res) => {
+            try {
+                client.service.cancel_install.end (res);
+            } catch (Error e) {
+                debug ("Could not cancel: %s", e.message);
+            }
         });
     }
 
@@ -190,14 +241,12 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
 
     private void on_update (string id) {
         rows[id].set_busy (true, _("Downloading the newer version…"));
-        client.service.update.begin (id, (obj, res) => {
+        client.service.start_update.begin (id, (obj, res) => {
             try {
-                client.service.update.end (res);
+                client.service.start_update.end (res);
             } catch (Error e) {
                 rows[id].set_busy (false, e.message);
-                return;
             }
-            refresh.begin ();
         });
     }
 
@@ -216,6 +265,6 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
 
     private void on_install_state (string id, string state, string message) {
         if (!rows.has_key (id)) return;
-        if (state == "failed") rows[id].set_busy (false, message);
+        // Failures arrive with the progress (show_install), which keeps the reason and the retry on the row
     }
 }

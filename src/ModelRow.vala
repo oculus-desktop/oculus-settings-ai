@@ -11,6 +11,7 @@ public class AI.ModelRow : Gtk.ListBoxRow {
     public string model_name { get; construct; }
 
     public signal void install_clicked (string id);
+    public signal void cancel_clicked (string id);
     public signal void remove_clicked (string id);
     public signal void update_clicked (string id);
 
@@ -18,9 +19,17 @@ public class AI.ModelRow : Gtk.ListBoxRow {
     private Gtk.Button update_button;
     private Gtk.Spinner spinner;
     private Gtk.Label detail;
+    private Gtk.ProgressBar bar;
+    private bool can_install;
+    // An install of this model is running (here or in another app): the button cancels it
+    private bool installing = false;
+    // The last install failed: the button tries again
+    private bool failed = false;
+    private string plain_detail = "";
 
     public ModelRow (string id, string name, string kind, uint64 download_bytes, string fit_text, bool can_install, bool installed) {
         Object (model_id: id, installed: installed, download_bytes: download_bytes, model_name: name);
+        this.can_install = can_install;
 
         var title = new Gtk.Label (name) {
             halign = START,
@@ -34,6 +43,9 @@ public class AI.ModelRow : Gtk.ListBoxRow {
             wrap = true
         };
         detail.add_css_class (Granite.CssClass.DIM);
+        plain_detail = detail.label;
+
+        bar = new Gtk.ProgressBar () { visible = false, margin_top = 2 };
 
         var text = new Gtk.Box (VERTICAL, 2) {
             hexpand = true,
@@ -41,6 +53,7 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         };
         text.append (title);
         text.append (detail);
+        text.append (bar);
 
         spinner = new Gtk.Spinner () {
             visible = false
@@ -59,7 +72,9 @@ public class AI.ModelRow : Gtk.ListBoxRow {
             button.sensitive = false;
         }
         button.clicked.connect (() => {
-            if (installed) remove_clicked (model_id); else install_clicked (model_id);
+            if (installing) cancel_clicked (model_id);
+            else if (installed) remove_clicked (model_id);
+            else install_clicked (model_id);
         });
 
         // Shown only when the mirror has a newer copy; a model is never replaced without this being clicked
@@ -89,6 +104,74 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         button.sensitive = !busy;
         update_button.sensitive = !busy;
         if (message != null) detail.label = message;
+    }
+
+    // An install of this model is going on in the service, however it was started: show how far it has got, live, and let the
+    // button cancel it. state is queued, downloading, verifying, done or failed. A finished install shows nothing: the page
+    // lists the model as installed. A failed one says why and offers another try.
+    public void show_install (string state, int64 done, int64 total, int64 speed, string message) {
+        if (state == "done") {
+            clear_install ();
+            return;
+        }
+        if (state == "failed") {
+            installing = false;
+            failed = true;
+            bar.visible = false;
+            spinner.visible = false;
+            spinner.spinning = false;
+            detail.label = message != "" ? message : _("The install failed.");
+            button.label = _("Try Again");
+            button.remove_css_class (Granite.CssClass.DESTRUCTIVE);
+            button.sensitive = can_install;
+            update_button.visible = false;
+            return;
+        }
+        installing = true;
+        failed = false;
+        spinner.visible = false;
+        spinner.spinning = false;
+        bar.visible = true;
+        update_button.sensitive = false;
+        button.label = _("Cancel");
+        button.remove_css_class (Granite.CssClass.DESTRUCTIVE);
+        button.sensitive = state != "verifying";
+        var shown = total > 0 ? ((double) done / total).clamp (0, 1) : 0.0;
+        if (state == "queued" || total <= 0) {
+            bar.pulse ();
+        } else {
+            bar.fraction = shown;
+        }
+        if (state == "queued") {
+            detail.label = _("Starting the download…");
+        } else if (state == "verifying") {
+            detail.label = _("Checking the download…");
+        } else {
+            var line = _("%s of %s · %d%%").printf (format_size (done), format_size (total), (int) (shown * 100));
+            if (speed > 0) line += " · " + _("%s/s").printf (format_size (speed));
+            detail.label = line;
+        }
+    }
+
+    // Back to the model's own row: no install is going on
+    public void clear_install () {
+        installing = false;
+        failed = false;
+        bar.visible = false;
+        detail.label = plain_detail;
+        update_button.sensitive = true;
+        if (installed) {
+            button.label = _("Remove");
+            button.add_css_class (Granite.CssClass.DESTRUCTIVE);
+            button.sensitive = true;
+        } else if (can_install) {
+            button.label = _("Install");
+            button.remove_css_class (Granite.CssClass.DESTRUCTIVE);
+            button.sensitive = true;
+        } else {
+            button.label = _("Not Available Yet");
+            button.sensitive = false;
+        }
     }
 
     // The mirror has a newer copy of this installed model: say so, with the dates and short digests of both, and offer the

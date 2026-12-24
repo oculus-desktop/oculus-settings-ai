@@ -9,6 +9,11 @@ public interface AI.ModelsService : Object {
     public abstract async string get_catalog () throws DBusError, IOError;
     public abstract async string[] list_installed () throws DBusError, IOError;
     public abstract async void install (string id) throws DBusError, IOError;
+    // These return at once: the download goes on in the service, which reports it in GetInstalls and InstallProgress
+    public abstract async void start_install (string id) throws DBusError, IOError;
+    public abstract async void start_update (string id) throws DBusError, IOError;
+    public abstract async void cancel_install (string id) throws DBusError, IOError;
+    public abstract async string get_installs () throws DBusError, IOError;
     public abstract async string check_updates () throws DBusError, IOError;
     public abstract async void update (string id) throws DBusError, IOError;
     public abstract async void remove (string id) throws DBusError, IOError;
@@ -27,6 +32,7 @@ public interface AI.ModelsService : Object {
     public abstract async void sign_out_claude () throws DBusError, IOError;
     public signal void claude_login (string state, string url);
     public signal void install_state (string id, string state, string message);
+    public signal void install_progress (string id, string json);
 }
 
 // What the page needs from the model service (oculus-modelsd, started on the first call).

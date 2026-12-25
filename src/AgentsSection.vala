@@ -67,7 +67,7 @@ public class AI.AgentsSection : Gtk.Box {
         settings.bind ("snapshot-before-auto", snapshot_switch, "active", DEFAULT);
         append (row (
             _("Snapshot before an agent runs without asking"),
-            _("Strata saves your home folder first, so the whole session can be undone. If the snapshot fails, the agent is not started."),
+            _("Strata saves your home folder first, so the whole session can be undone. Without a snapshot, the agent does not run without asking."),
             snapshot_switch
         ));
 

@@ -28,14 +28,13 @@ public class AI.ModelRow : Gtk.ListBoxRow {
     private string plain_detail = "";
 
     public ModelRow (string id, string name, string kind, uint64 download_bytes, string fit_text, bool can_install, bool installed) {
-        Object (model_id: id, installed: installed, download_bytes: download_bytes, model_name: name);
+        Object (activatable: false, model_id: id, installed: installed, download_bytes: download_bytes, model_name: name);
         this.can_install = can_install;
 
         var title = new Gtk.Label (name) {
             halign = START,
             xalign = 0
         };
-        title.add_css_class (Granite.STYLE_CLASS_H4_LABEL);
 
         detail = new Gtk.Label ("%s · %s · %s".printf (kind_label (kind), format_size (download_bytes), fit_text)) {
             halign = START,
@@ -85,12 +84,7 @@ public class AI.ModelRow : Gtk.ListBoxRow {
         update_button.add_css_class (Granite.CssClass.SUGGESTED);
         update_button.clicked.connect (confirm_update);
 
-        var box = new Gtk.Box (HORIZONTAL, 12) {
-            margin_top = 9,
-            margin_bottom = 9,
-            margin_start = 12,
-            margin_end = 12
-        };
+        var box = new Gtk.Box (HORIZONTAL, 12);
         box.append (text);
         box.append (spinner);
         box.append (update_button);

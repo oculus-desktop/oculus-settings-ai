@@ -29,7 +29,7 @@ public class AI.AgentsSection : Gtk.Box {
 
     private GLib.Settings settings;
     private Gtk.DropDown agent_dropdown;
-    private Gtk.Box agent_rows;
+    private Gtk.ListBox agent_rows;
     private Entry[] entries = {};
     private bool updating = false;
     // Looked at again for a while after a terminal was opened for an agent, until its state changes
@@ -61,10 +61,8 @@ public class AI.AgentsSection : Gtk.Box {
             agent_dropdown
         ));
 
-        agent_rows = new Gtk.Box (VERTICAL, 6) {
-            margin_start = 12,
-            margin_bottom = 6
-        };
+        agent_rows = AI.Page.card_list ();
+        agent_rows.visible = false;
         append (agent_rows);
 
         var snapshot_switch = new Gtk.Switch () {
@@ -160,10 +158,9 @@ public class AI.AgentsSection : Gtk.Box {
         agent_dropdown.selected = selected;
         updating = false;
 
-        for (var child = agent_rows.get_first_child (); child != null; child = agent_rows.get_first_child ()) {
-            agent_rows.remove (child);
-        }
+        AI.Page.clear_list (agent_rows);
         foreach (var entry in entries) agent_rows.append (agent_row (entry));
+        agent_rows.visible = entries.length > 0;
     }
 
     private static string state_text (string state) {
@@ -183,7 +180,7 @@ public class AI.AgentsSection : Gtk.Box {
         }
     }
 
-    private Gtk.Widget agent_row (Entry entry) {
+    private Gtk.ListBoxRow agent_row (Entry entry) {
         // Two plain labels in a box centred on the icon: Granite's header label leaves room above its text, which put the
         // icon higher than the words
         var title = new Gtk.Label ("<b>%s</b>".printf (Markup.escape_text (entry.name))) { halign = START, xalign = 0, use_markup = true };
@@ -195,7 +192,7 @@ public class AI.AgentsSection : Gtk.Box {
         var header = new Gtk.Box (VERTICAL, 1) { hexpand = true, valign = CENTER };
         header.append (title);
         header.append (detail);
-        var box = new Gtk.Box (HORIZONTAL, 12) { margin_top = 6, margin_bottom = 6 };
+        var box = new Gtk.Box (HORIZONTAL, 12);
         // The icon theme has oculus-agent-<id> for each agent in the catalog; an agent added later without one shows a generic icon
         box.append (new Gtk.Image.from_icon_name ("oculus-agent-" + entry.id) { pixel_size = 32, valign = CENTER });
         box.append (header);
@@ -212,7 +209,7 @@ public class AI.AgentsSection : Gtk.Box {
             sign_in.clicked.connect (() => open_terminal (entry, "--login"));
             box.append (sign_in);
         }
-        return box;
+        return new Gtk.ListBoxRow () { child = box, activatable = false };
     }
 
     private void open_terminal (Entry entry, string action) {

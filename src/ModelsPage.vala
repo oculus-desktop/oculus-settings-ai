@@ -13,14 +13,14 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
     private Gtk.Label status_label;
     private Gtk.ListBox installed_list;
     private Gtk.ListBox available_list;
-    private Gtk.Label none_installed;
+    private Gtk.Box lists;
     private Gee.HashMap<string, ModelRow> rows = new Gee.HashMap<string, ModelRow> ();
     private bool following = false;
 
     public ModelsPage () {
         Object (
             title: _("Models"),
-            icon: new ThemedIcon ("drive-harddisk"),
+            icon: new ThemedIcon ("com.oculusdesktop.settings.ai.models"),
             description: _("Models run on this computer. What you ask them stays here unless you choose a model that runs elsewhere.")
         );
     }
@@ -40,30 +40,31 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
             visible = false
         };
 
-        installed_list = new Gtk.ListBox () {
-            selection_mode = NONE
-        };
-        installed_list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
-        none_installed = new Gtk.Label (_("No models installed yet")) {
-            halign = START,
-            xalign = 0,
+        installed_list = AI.Page.card_list ();
+        installed_list.set_placeholder (new Granite.Placeholder (_("No Models Installed")) {
+            description = _("Models you install from the list below appear here.")
+        });
+        available_list = AI.Page.card_list ();
+        available_list.set_placeholder (new Granite.Placeholder (_("No More Models to Install")));
+
+        var installed_box = new Gtk.Box (VERTICAL, 6);
+        installed_box.append (new Granite.HeaderLabel (_("Installed")) { mnemonic_widget = installed_list });
+        installed_box.append (installed_list);
+        var available_box = new Gtk.Box (VERTICAL, 6);
+        available_box.append (new Granite.HeaderLabel (_("Available")) { mnemonic_widget = available_list });
+        available_box.append (available_list);
+
+        // Hidden until the catalog is read, so nothing claims to be empty before that is known
+        lists = new Gtk.Box (VERTICAL, 24) {
             visible = false
         };
-        none_installed.add_css_class (Granite.CssClass.DIM);
-
-        available_list = new Gtk.ListBox () {
-            selection_mode = NONE
-        };
-        available_list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
+        lists.append (installed_box);
+        lists.append (available_box);
 
         var box = new Gtk.Box (VERTICAL, 12);
         box.append (hardware_label);
         box.append (status_label);
-        box.append (new Granite.HeaderLabel (_("Installed")));
-        box.append (none_installed);
-        box.append (new Gtk.Frame (null) { child = installed_list });
-        box.append (new Granite.HeaderLabel (_("Available")));
-        box.append (new Gtk.Frame (null) { child = available_list });
+        box.append (lists);
         child = box;
 
         refresh.begin ();
@@ -120,8 +121,8 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
 
     private void populate (Json.Object catalog, string[] installed) {
         rows.clear ();
-        for (var child = installed_list.get_first_child (); child != null; child = installed_list.get_first_child ()) installed_list.remove (child);
-        for (var child = available_list.get_first_child (); child != null; child = available_list.get_first_child ()) available_list.remove (child);
+        AI.Page.clear_list (installed_list);
+        AI.Page.clear_list (available_list);
 
         foreach (var node in catalog.get_array_member ("models").get_elements ()) {
             var m = node.get_object ();
@@ -160,9 +161,8 @@ public class AI.ModelsPage : Switchboard.SettingsPage {
             rows[id] = row;
             if (is_installed) installed_list.append (row); else available_list.append (row);
         }
-        none_installed.visible = installed_list.get_first_child () == null;
-        installed_list.get_parent ().visible = !none_installed.visible;
-        status = none_installed.visible ? _("None installed") : _("Installed");
+        lists.visible = true;
+        status = installed_list.get_row_at_index (0) == null ? _("None installed") : _("Installed");
     }
 
     // Installs that were started elsewhere (another app, an earlier visit to this page) show on their rows at once

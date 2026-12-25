@@ -62,6 +62,17 @@ public string plain_tier (string tier) {
     }
 }
 
+// The id a tool is declared under, as words: "mail.read_message" is "Read message", "system_info" is "System info".
+// Declarations carry no title of their own.
+public string plain_name (string name) {
+    var words = name.substring (name.last_index_of_char ('.') + 1).replace ("_", " ").replace ("-", " ").strip ();
+    if (words == "") return name;
+    var rest = 0;
+    unichar first;
+    words.get_next_char (ref rest, out first);
+    return first.toupper ().to_string () + words.substring (rest);
+}
+
 // "mail.read" as a person would say it
 public string plain_permission (string permission) {
     var halves = permission.split (":", 2);

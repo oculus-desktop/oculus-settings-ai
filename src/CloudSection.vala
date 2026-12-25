@@ -10,35 +10,23 @@
  */
 public class AI.CloudSection : Gtk.Box {
     private Gtk.ListBox list;
-    private Gtk.Label empty;
-    private Gtk.Frame frame;
     private bool loading = false;
 
     construct {
         orientation = VERTICAL;
         spacing = 12;
 
+        list = AI.Page.card_list ();
+        list.set_placeholder (new Granite.Placeholder (_("No Apps Yet")) {
+            description = _("No app has asked for a model yet")
+        });
+
         var header = new Granite.HeaderLabel (_("Cloud and remote")) {
+            mnemonic_widget = list,
             secondary_text = _("Models on other computers and cloud services are never used without your say. Choose what each app may do.")
         };
         append (header);
-
-        empty = new Gtk.Label (_("No app has asked for a model yet")) {
-            halign = START,
-            xalign = 0,
-            visible = false
-        };
-        empty.add_css_class (Granite.CssClass.DIM);
-        append (empty);
-
-        list = new Gtk.ListBox () {
-            selection_mode = NONE
-        };
-        list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
-        frame = new Gtk.Frame (null) {
-            child = list
-        };
-        append (frame);
+        append (list);
 
         map.connect (() => reload ());
     }
@@ -103,7 +91,7 @@ public class AI.CloudSection : Gtk.Box {
             return;
         }
         loading = true;
-        for (var child = list.get_first_child (); child != null; child = list.get_first_child ()) list.remove (child);
+        AI.Page.clear_list (list);
         try {
             var apps = Json.from_string (reply).get_object ().get_object_member ("apps");
             var ids = apps.get_members ();
@@ -112,15 +100,13 @@ public class AI.CloudSection : Gtk.Box {
                 list.append (make_row (id, apps.get_object_member (id)));
             }
             visible = true;
-            empty.visible = ids.length () == 0;
-            frame.visible = ids.length () > 0;
         } catch (Error e) {
             visible = false;
         }
         loading = false;
     }
 
-    private Gtk.Widget make_row (string id, Json.Object prefs) {
+    private Gtk.ListBoxRow make_row (string id, Json.Object prefs) {
         var consent = new string[0];
         foreach (var n in prefs.get_array_member ("consent").get_elements ()) consent += origin_name (n.get_string ());
 
@@ -169,6 +155,6 @@ public class AI.CloudSection : Gtk.Box {
             row.append (forget);
         }
         row.append (policy);
-        return row;
+        return new Gtk.ListBoxRow () { child = row, activatable = false };
     }
 }

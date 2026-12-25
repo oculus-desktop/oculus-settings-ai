@@ -12,7 +12,7 @@ public class AI.ToolsSection : Gtk.Box {
     private GLib.Settings? settings = null;
     private string dir;
     private Gtk.Box groups;
-    private Gtk.Label empty;
+    private Granite.Placeholder empty;
     private const string[] VALUES = { "", "allow", "ask", "never" };
 
     // The folder apps write their declarations to; OCULUS_TOOLS_DIR is for tests and screenshots
@@ -43,13 +43,12 @@ public class AI.ToolsSection : Gtk.Box {
             });
         }
 
-        empty = new Gtk.Label (_("Apps list the tools they offer here after you first use AI in them.")) {
-            halign = START, xalign = 0, wrap = true
+        empty = new Granite.Placeholder (_("No Tools Yet")) {
+            description = _("Apps list the tools they offer here after you first use AI in them.")
         };
-        empty.add_css_class (Granite.CssClass.DIM);
         append (empty);
 
-        groups = new Gtk.Box (VERTICAL, 12);
+        groups = new Gtk.Box (VERTICAL, 24);
         append (groups);
         rebuild ();
     }
@@ -62,38 +61,40 @@ public class AI.ToolsSection : Gtk.Box {
     }
 
     private Gtk.Widget build_app (AI.Tools.App app) {
-        var box = new Gtk.Box (VERTICAL, 6);
-        var title = new Gtk.Label (app.name) { halign = START, xalign = 0 };
-        title.add_css_class ("title-4");
-        box.append (title);
-
-        var list = new Gtk.ListBox () { selection_mode = NONE };
-        list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
-        var perm_list = new Gtk.ListBox () { selection_mode = NONE };
-        perm_list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
-
+        var list = AI.Page.card_list ();
         foreach (var t in app.tools.data) {
             var detail = t.description;
             if (t.tier == "act") {
                 detail += (detail != "" ? " " : "") + (t.undoable ? _("It changes things, and you can undo it.") : _("It changes things."));
             }
-            list.append (row ("%s  ·  %s".printf (t.name, AI.Tools.plain_tier (t.tier)), detail, null, true));
+            var tier = new Gtk.Label (AI.Tools.plain_tier (t.tier)) { valign = CENTER };
+            tier.add_css_class (Granite.CssClass.DIM);
+            Gtk.Box text;
+            list.append (row (AI.Tools.plain_name (t.name), detail, tier, out text));
+            var internal_id = new Gtk.Label (t.name) { halign = START, xalign = 0, wrap = true, wrap_mode = WORD_CHAR };
+            internal_id.add_css_class ("monospace");
+            internal_id.add_css_class (Granite.STYLE_CLASS_SMALL_LABEL);
+            internal_id.add_css_class (Granite.CssClass.DIM);
+            text.append (internal_id);
         }
+
+        var perm_list = AI.Page.card_list ();
         foreach (var p in app.permissions ()) {
             perm_list.append (permission_row (app, p));
         }
-        box.append (new Gtk.Frame (null) { child = list });
-        var perm_title = new Gtk.Label (_("What %s may do").printf (app.name)) { halign = START, xalign = 0, margin_top = 6 };
-        perm_title.add_css_class (Granite.CssClass.DIM);
-        box.append (perm_title);
-        box.append (new Gtk.Frame (null) { child = perm_list });
+
+        var box = new Gtk.Box (VERTICAL, 6);
+        box.append (new Granite.HeaderLabel (app.name) { size = H3, mnemonic_widget = list });
+        box.append (list);
+        box.append (new Granite.HeaderLabel (_("What %s may do").printf (app.name)) { margin_top = 6, mnemonic_widget = perm_list });
+        box.append (perm_list);
         return box;
     }
 
-    private Gtk.Widget permission_row (AI.Tools.App app, string permission) {
+    private Gtk.ListBoxRow permission_row (AI.Tools.App app, string permission) {
         var dflt = app.default_for (permission);
         var names = new string[0];
-        foreach (var t in app.tools_using (permission)) names += t.name;
+        foreach (var t in app.tools_using (permission)) names += AI.Tools.plain_name (t.name);
         var dropdown = new Gtk.DropDown.from_strings ({ AI.Tools.default_label (dflt), _("Allow"), _("Ask"), _("Never") }) {
             valign = CENTER
         };
@@ -116,23 +117,24 @@ public class AI.ToolsSection : Gtk.Box {
             }
             caution.visible = acts && choice == "allow";
         });
-        var r = row (AI.Tools.plain_permission (permission), _("Used by %s").printf (string.joinv (", ", names)), dropdown, false);
+        Gtk.Box text;
+        var r = row (AI.Tools.plain_permission (permission), _("Used by %s").printf (string.joinv (", ", names)), dropdown, out text);
         // The caution goes under the row's text
-        ((Gtk.Box) ((Gtk.Box) ((Gtk.ListBoxRow) r).child).get_first_child ()).append (caution);
+        text.append (caution);
         return r;
     }
 
-    private static Gtk.Widget row (string title, string subtitle, Gtk.Widget? control, bool is_tool) {
-        var text = new Gtk.Box (VERTICAL, 2) { hexpand = true, valign = CENTER };
+    // text is the column holding the title and subtitle, for callers that add a line under them
+    private static Gtk.ListBoxRow row (string title, string subtitle, Gtk.Widget control, out Gtk.Box text) {
+        text = new Gtk.Box (VERTICAL, 2) { hexpand = true, valign = CENTER };
         var head = new Gtk.Label (title) { halign = START, xalign = 0, wrap = true };
-        if (is_tool) head.add_css_class ("monospace");
         var sub = new Gtk.Label (subtitle) { halign = START, xalign = 0, wrap = true };
         sub.add_css_class (Granite.CssClass.DIM);
         text.append (head);
         if (subtitle != "") text.append (sub);
         var box = new Gtk.Box (HORIZONTAL, 12);
         box.append (text);
-        if (control != null) box.append (control);
+        box.append (control);
         return new Gtk.ListBoxRow () { child = box, activatable = false };
     }
 }

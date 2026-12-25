@@ -43,6 +43,9 @@ int main () {
     check (mail.tools_using ("mail.read").length == 2, "tools using a permission");
     check (AI.Tools.load_dir (dir + "/missing").length == 0, "missing folder is empty");
     check (AI.Tools.plain_permission ("files:/home/me") != "", "plain text for a scoped permission");
+    check (AI.Tools.plain_name ("mail.read_message") == "Read message", "plain name of a namespaced tool");
+    check (AI.Tools.plain_name ("system_info") == "System info", "plain name of a plain tool");
+    check (AI.Tools.plain_name ("odd.") == "odd.", "an id with nothing to show stays as it is");
 
     // choices round trip
     var map = new Variant.parsed ("@a{ss} {}");

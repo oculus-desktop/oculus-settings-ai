@@ -4,7 +4,7 @@
  */
 
 /**
- * AI Settings, laid out like the other settings: a sidebar of pages, each a Switchboard.SettingsPage with the
+ * The AI settings, laid out like the other settings: a sidebar of pages, each a Switchboard.SettingsPage with the
  * standard header (icon, title, description, and a switch where the page has one).
  */
 public class AI.Page : Gtk.Box {
@@ -56,6 +56,23 @@ public class AI.Page : Gtk.Box {
 
         append (paned);
         sync_enabled ();
+    }
+
+    /** An empty list drawn as a card, the way every list on these pages looks */
+    public static Gtk.ListBox card_list () {
+        var list = new Gtk.ListBox () {
+            overflow = HIDDEN,
+            selection_mode = NONE
+        };
+        list.add_css_class (Granite.STYLE_CLASS_RICH_LIST);
+        list.add_css_class (Granite.STYLE_CLASS_CARD);
+        list.add_css_class (Granite.STYLE_CLASS_ROUNDED);
+        return list;
+    }
+
+    /** Takes every row out of a list; its placeholder stays */
+    public static void clear_list (Gtk.ListBox list) {
+        for (var row = list.get_row_at_index (0); row != null; row = list.get_row_at_index (0)) list.remove (row);
     }
 
     /** Shows one of the pages by its id: general, models, providers or tools */
@@ -132,7 +149,7 @@ public class AI.ProvidersPage : Switchboard.SettingsPage {
     public ProvidersPage () {
         Object (
             title: _("Cloud Providers"),
-            icon: new ThemedIcon ("preferences-system-network"),
+            icon: new ThemedIcon ("com.oculusdesktop.settings.ai.providers"),
             activatable: true,
             description: ProvidersSection.description ()
         );
@@ -160,7 +177,7 @@ public class AI.ToolsPage : Switchboard.SettingsPage {
     public ToolsPage () {
         Object (
             title: _("Tools"),
-            icon: new ThemedIcon ("applications-utilities"),
+            icon: new ThemedIcon ("com.oculusdesktop.settings.ai.tools"),
             description: ToolsSection.description ()
         );
     }

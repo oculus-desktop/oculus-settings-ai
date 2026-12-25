@@ -21,7 +21,7 @@ Gtk.ScrolledWindow? find_scroller (Gtk.Widget w) {
 
 delegate Switchboard.Plug PlugFunc (Module module);
 
-// PAGE_SHOT_PLUG=/path/to/plug.so shows that plug's widget instead, to compare AI Settings with another plug
+// PAGE_SHOT_PLUG=/path/to/plug.so shows that plug's widget instead, to compare the AI page with another plug
 Switchboard.Plug? kept_plug = null;
 
 Gtk.Widget? other_plug (string path) {

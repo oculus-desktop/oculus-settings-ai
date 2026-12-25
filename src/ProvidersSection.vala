@@ -12,7 +12,7 @@ public class AI.ProvidersSection : Gtk.Box {
     private ModelsClient client = new ModelsClient ();
     // The page header shows this switch (the page is activatable) and keeps it in step
     public Gtk.Switch master { get; private set; }
-    private Gtk.Box rows;
+    private Gtk.ListBox rows;
     private Gtk.Label note;
     private bool loading = false;
 
@@ -33,7 +33,8 @@ public class AI.ProvidersSection : Gtk.Box {
         note.add_css_class (Granite.CssClass.DIM);
         append (note);
 
-        rows = new Gtk.Box (VERTICAL, 6);
+        rows = AI.Page.card_list ();
+        rows.visible = false;
         append (rows);
 
         master.notify["active"].connect (() => {
@@ -71,12 +72,13 @@ public class AI.ProvidersSection : Gtk.Box {
             master.active = status.get_boolean_member ("enabled");
             rows.sensitive = master.active;
             loading = false;
-            for (var child = rows.get_first_child (); child != null; child = rows.get_first_child ()) rows.remove (child);
+            AI.Page.clear_list (rows);
             var allowed = status.get_boolean_member ("allowed");
             show_note (allowed ? "" : _("A parent has not allowed cloud providers on this account. Turning one on sends them a request."));
             foreach (var node in status.get_array_member ("providers").get_elements ()) {
                 rows.append (new ProviderRow (client, node.get_object (), (text) => { show_note (text); }));
             }
+            rows.visible = rows.get_row_at_index (0) != null;
             visible = true;
         } catch (Error e) {
             visible = false;
@@ -86,7 +88,7 @@ public class AI.ProvidersSection : Gtk.Box {
 
 public delegate void AI.NoteFunc (string text);
 
-public class AI.ProviderRow : Gtk.Box {
+public class AI.ProviderRow : Gtk.ListBoxRow {
     private ModelsClient client;
     private string id;
     private bool has_key;
@@ -105,7 +107,7 @@ public class AI.ProviderRow : Gtk.Box {
     private Gtk.Button cli_open;
     private Gtk.Entry code_entry;
     private Gtk.Button code_send;
-    private Gtk.Frame sheet;
+    private Gtk.Box sheet;
     private Gtk.Label sheet_wait;
     private bool sending = false;
     private string login_url = "";
@@ -114,7 +116,7 @@ public class AI.ProviderRow : Gtk.Box {
     private static Gtk.CssProvider? mark_css = null;
 
     public ProviderRow (ModelsClient client, Json.Object p, owned AI.NoteFunc say) {
-        Object (orientation: Gtk.Orientation.VERTICAL, spacing: 6);
+        Object (activatable: false);
         this.client = client;
         this.say = (owned) say;
         id = p.get_string_member ("id");
@@ -136,7 +138,6 @@ public class AI.ProviderRow : Gtk.Box {
             halign = START,
             xalign = 0
         };
-        title.add_css_class ("heading");
         state = new Gtk.Label ("") {
             halign = START,
             xalign = 0,
@@ -231,10 +232,9 @@ public class AI.ProviderRow : Gtk.Box {
             code_row.append (code_entry);
             code_row.append (code_send);
             var sheet_box = new Gtk.Box (VERTICAL, 6) {
-                margin_top = 12,
-                margin_bottom = 12,
-                margin_start = 12,
-                margin_end = 12
+                margin_top = 6,
+                margin_start = 44,
+                visible = false
             };
             sheet_box.append (step1);
             sheet_box.append (cli_open);
@@ -254,11 +254,7 @@ public class AI.ProviderRow : Gtk.Box {
             sheet_foot.append (sheet_note);
             sheet_foot.append (cli_cancel);
             sheet_box.append (sheet_foot);
-            sheet = new Gtk.Frame (null) {
-                child = sheet_box,
-                margin_start = 44,
-                visible = false
-            };
+            sheet = sheet_box;
             keys.append (test_button);
             keys.append (cli_button);
             client.service.claude_login.connect (on_login_event);
@@ -269,16 +265,11 @@ public class AI.ProviderRow : Gtk.Box {
             keys.append (remove_button);
         }
 
-        var box = new Gtk.Box (VERTICAL, 6) {
-            margin_top = 8,
-            margin_bottom = 8,
-            margin_start = 8,
-            margin_end = 8
-        };
+        var box = new Gtk.Box (VERTICAL, 6);
         box.append (head);
         box.append (keys);
         if (kind == "cli") box.append (sheet);
-        append (new Gtk.Frame (null) { child = box });
+        child = box;
 
         loading = false;
         sync ();

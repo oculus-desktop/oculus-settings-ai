@@ -91,7 +91,32 @@ public class AI.AgentsSection : Gtk.Box {
             local_switch
         ));
 
+        // An oculus-agent from before the skills has no such key
+        if (settings.settings_schema.has_key ("system-skills")) {
+            var skills_switch = new Gtk.Switch () {
+                halign = END,
+                valign = CENTER,
+                hexpand = true
+            };
+            settings.bind ("system-skills", skills_switch, "active", DEFAULT);
+            settings.changed["system-skills"].connect (sync_skills);
+            append (row (
+                _("Teach agents about this computer"),
+                _("Gives them instructions for Oculus Desktop: changing settings, installing apps, finding out why something crashed and reporting it."),
+                skills_switch
+            ));
+        }
+
         refresh.begin ();
+    }
+
+    /** Puts the Oculus skills in place for this account, or takes them away, after a setting that decides it changed. */
+    public static void sync_skills () {
+        try {
+            new Subprocess.newv ({ program (), "--sync-skills" }, SubprocessFlags.STDERR_SILENCE);
+        } catch (Error e) {
+            warning ("Could not update the agent skills: %s", e.message);
+        }
     }
 
     /** Asks oculus-agent which agents there are and where each stands, then shows them. */

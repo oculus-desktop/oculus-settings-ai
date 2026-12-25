@@ -24,6 +24,8 @@ public class AI.Page : Gtk.Box {
         if (source != null && source.lookup ("com.oculusdesktop.ai", true) != null) {
             ai_settings = new GLib.Settings ("com.oculusdesktop.ai");
             ai_settings.changed["enabled"].connect (sync_enabled);
+            // With AI off the agents' skills are taken away, and put back when it is turned on
+            if (AgentsSection.available ()) ai_settings.changed["enabled"].connect (() => AgentsSection.sync_skills ());
         }
 
         general = new GeneralPage (ai_settings);

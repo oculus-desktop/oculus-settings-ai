@@ -1,4 +1,4 @@
-/* usage: page-test general|models|providers|tools */
+/* usage: page-test general|agent-defaults|models|providers|tools */
 
 delegate bool Condition ();
 
@@ -129,11 +129,51 @@ if [ "$1" = --list ]; then cat "$HOME/agents.json"; else echo "$*" >> "$HOME/age
 """, 0700);
     // Installing in the terminal leaves the agent installed
     write_file ("terminal", """#!/bin/sh
-echo "$*" >> "$HOME/terminal.log"
+printf '%s\n' "$@" >> "$HOME/terminal.log"
 sed -i 's/"not-installed"/"signed-in"/' "$HOME/agents.json"
 """, 0700);
     Environment.set_variable ("OCULUS_AGENT_PROGRAM", Path.build_filename (home, "agent"), true);
     Environment.set_variable ("OCULUS_AGENT_TERMINAL", Path.build_filename (home, "terminal"), true);
+}
+
+/* Terminal is given -e and the whole command as one argument */
+bool terminal_ran (string arguments) {
+    var expected = "-e\n%s %s\n".printf (Path.build_filename (home, "agent"), arguments);
+    return expected in read_file ("terminal.log");
+}
+
+string dropdown_names (Gtk.DropDown dropdown) {
+    var model = (Gtk.StringList) dropdown.model;
+    string[] names = {};
+    for (uint i = 0; i < model.get_n_items (); i++) {
+        names += model.get_string (i);
+    }
+
+    return string.joinv (", ", names);
+}
+
+/* A saved default that is not installed gives way to one that is; with none installed there is nothing to choose */
+void test_agent_defaults () {
+    var agent_settings = new Settings ("com.oculusdesktop.agent");
+
+    agent_settings.set_string ("default-agent", "claude");
+    var section = new AI.AgentsSection ();
+    var window = show (section);
+    wait_label (section, "Claude Code");
+    var dropdown = (Gtk.DropDown) find_all (section, typeof (Gtk.DropDown))[0];
+    assert_cmpstr (dropdown_names (dropdown), CompareOperator.EQ, "Codex, Other");
+    assert_cmpstr (agent_settings.get_string ("default-agent"), CompareOperator.EQ, "codex");
+    window.destroy ();
+
+    write_file ("agents.json", """[{"id":"claude","name":"Claude Code","state":"not-installed","local":"yes"}]""");
+    section = new AI.AgentsSection ();
+    window = show (section);
+    wait_label (section, "Claude Code");
+    dropdown = (Gtk.DropDown) find_all (section, typeof (Gtk.DropDown))[0];
+    assert_cmpstr (dropdown_names (dropdown), CompareOperator.EQ, "No agents installed");
+    assert_false (dropdown.sensitive);
+    assert_cmpstr (agent_settings.get_string ("default-agent"), CompareOperator.EQ, "codex");
+    window.destroy ();
 }
 
 void test_general () {
@@ -161,9 +201,11 @@ void test_general () {
     assert_nonnull (label_with (general, "Not installed · Can use the models on this computer"));
     assert_nonnull (label_with (general, "Installed, not signed in · Can use the models on this computer (not tested)"));
     assert_nonnull (label_with (general, "Ready · Cloud only"));
+    // Claude Code is not installed, so it cannot be chosen
     var dropdown = (Gtk.DropDown) find_all (general, typeof (Gtk.DropDown))[0];
-    assert_cmpuint (dropdown.selected, CompareOperator.EQ, 1);
-    dropdown.selected = 2;
+    assert_cmpstr (dropdown_names (dropdown), CompareOperator.EQ, "Codex, Other");
+    assert_cmpuint (dropdown.selected, CompareOperator.EQ, 0);
+    dropdown.selected = 1;
     assert_cmpstr (agent_settings.get_string ("default-agent"), CompareOperator.EQ, "other");
 
     var switches = new Gee.ArrayList<Gtk.Switch> ();
@@ -185,12 +227,14 @@ void test_general () {
     wait_until (() => "--sync-skills" in read_file ("agent.log"));
 
     press (row_titled (general, "<b>Codex</b>"), "Sign In");
-    wait_until (() => "agent --login --agent codex" in read_file ("terminal.log"));
+    wait_until (() => terminal_ran ("--login --agent codex"));
 
     // The list is read again until the terminal has done its work
     press (row_titled (general, "<b>Claude Code</b>"), "Install");
-    wait_until (() => "agent --install --agent claude" in read_file ("terminal.log"));
+    wait_until (() => terminal_ran ("--install --agent claude"));
     wait_until (() => button_labelled (row_titled (general, "<b>Claude Code</b>"), "Install") == null);
+    wait_until (() => dropdown_names (dropdown) == "Claude Code, Codex, Other");
+    assert_cmpuint (dropdown.selected, CompareOperator.EQ, 2);
 
     // Turning AI off closes the other pages and takes the skills away
     FileUtils.remove (Path.build_filename (home, "agent.log"));
@@ -498,6 +542,7 @@ int main (string[] args) {
 
     switch (area) {
         case "general": Test.add_func ("/ai/general", test_general); break;
+        case "agent-defaults": Test.add_func ("/ai/agent-defaults", test_agent_defaults); break;
         case "models": Test.add_func ("/ai/models", test_models); break;
         case "providers": Test.add_func ("/ai/providers", test_providers); break;
         default: Test.add_func ("/ai/tools", test_tools); break;

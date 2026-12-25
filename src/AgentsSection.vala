@@ -19,18 +19,12 @@ public class AI.AgentsSection : Gtk.Box {
         return source != null && source.lookup (SCHEMA, true) != null;
     }
 
-    private struct Entry {
-        public string id;
-        public string name;
-        public string state;
-        public string local;
-        public string? local_note;
-    }
-
     private GLib.Settings settings;
     private Gtk.DropDown agent_dropdown;
     private Gtk.ListBox agent_rows;
-    private Entry[] entries = {};
+    private AI.Agent[] agents = {};
+    // The ones in the dropdown
+    private AI.Agent[] installed = {};
     private bool updating = false;
     // Looked at again for a while after a terminal was opened for an agent, until its state changes
     private uint watch_id = 0;
@@ -51,8 +45,8 @@ public class AI.AgentsSection : Gtk.Box {
             hexpand = true
         };
         agent_dropdown.notify["selected"].connect (() => {
-            if (updating || agent_dropdown.selected >= entries.length) return;
-            settings.set_string ("default-agent", entries[agent_dropdown.selected].id);
+            if (updating || agent_dropdown.selected >= installed.length) return;
+            settings.set_string ("default-agent", installed[agent_dropdown.selected].id);
         });
 
         append (row (
@@ -105,7 +99,8 @@ public class AI.AgentsSection : Gtk.Box {
             ));
         }
 
-        refresh.begin ();
+        // Each time the page is shown: something may have been installed since
+        map.connect (() => refresh.begin ());
     }
 
     /** Puts the Oculus skills in place for this account, or takes them away, after a setting that decides it changed. */
@@ -127,40 +122,45 @@ public class AI.AgentsSection : Gtk.Box {
             if (output == null) return;
             var parser = new Json.Parser ();
             parser.load_from_data (output);
-            Entry[] list = {};
+            AI.Agent[] list = {};
             parser.get_root ().get_array ().foreach_element ((array, i, node) => {
                 var o = node.get_object ();
-                list += Entry () {
-                    id = o.get_string_member ("id"),
-                    name = o.get_string_member ("name"),
-                    state = o.get_string_member ("state"),
-                    local = o.get_string_member ("local"),
-                    local_note = o.has_member ("local_note") ? o.get_string_member ("local_note") : null
-                };
+                list += new AI.Agent (
+                    o.get_string_member ("id"),
+                    o.get_string_member ("name"),
+                    o.get_string_member ("state"),
+                    o.get_string_member ("local"),
+                    o.has_member ("local_note") ? o.get_string_member ("local_note") : null
+                );
             });
-            entries = list;
-            show_entries ();
+            agents = list;
+            show_agents ();
         } catch (Error e) {
             warning ("Could not list the coding agents: %s", e.message);
         }
     }
 
-    private void show_entries () {
+    private void show_agents () {
         updating = true;
+        installed = AI.AgentList.installed (agents);
         var names = new Gtk.StringList (null);
-        var current = settings.get_string ("default-agent");
-        uint selected = 0;
-        for (var i = 0; i < entries.length; i++) {
-            names.append (entries[i].name);
-            if (entries[i].id == current) selected = i;
+        foreach (var agent in installed) names.append (agent.name);
+        var saved = settings.get_string ("default-agent");
+        var selected = AI.AgentList.default_index (installed, saved);
+        if (selected < 0) {
+            names.append (_("No agents installed"));
+        } else if (installed[selected].id != saved) {
+            settings.set_string ("default-agent", installed[selected].id);
         }
+
         agent_dropdown.model = names;
-        agent_dropdown.selected = selected;
+        agent_dropdown.selected = int.max (selected, 0);
+        agent_dropdown.sensitive = selected >= 0;
         updating = false;
 
         AI.Page.clear_list (agent_rows);
-        foreach (var entry in entries) agent_rows.append (agent_row (entry));
-        agent_rows.visible = entries.length > 0;
+        foreach (var agent in agents) agent_rows.append (agent_row (agent));
+        agent_rows.visible = agents.length > 0;
     }
 
     private static string state_text (string state) {
@@ -172,7 +172,7 @@ public class AI.AgentsSection : Gtk.Box {
         }
     }
 
-    private static string local_text (Entry e) {
+    private static string local_text (AI.Agent e) {
         switch (e.local) {
             case "yes": return _("Can use the models on this computer");
             case "untested": return _("Can use the models on this computer (not tested)");
@@ -180,7 +180,7 @@ public class AI.AgentsSection : Gtk.Box {
         }
     }
 
-    private Gtk.ListBoxRow agent_row (Entry entry) {
+    private Gtk.ListBoxRow agent_row (AI.Agent entry) {
         // Two plain labels in a box centred on the icon: Granite's header label leaves room above its text, which put the
         // icon higher than the words
         var title = new Gtk.Label ("<b>%s</b>".printf (Markup.escape_text (entry.name))) { halign = START, xalign = 0, use_markup = true };
@@ -212,10 +212,10 @@ public class AI.AgentsSection : Gtk.Box {
         return new Gtk.ListBoxRow () { child = box, activatable = false };
     }
 
-    private void open_terminal (Entry entry, string action) {
+    private void open_terminal (AI.Agent entry, string action) {
         try {
             var terminal = Environment.get_variable ("OCULUS_AGENT_TERMINAL") ?? "com.oculusdesktop.terminal";
-            new Subprocess.newv ({ terminal, "-e", program (), action, "--agent", entry.id }, SubprocessFlags.NONE);
+            new Subprocess.newv (AI.AgentList.terminal_argv (terminal, program (), action, entry.id), SubprocessFlags.NONE);
         } catch (Error e) {
             warning ("Could not open a terminal: %s", e.message);
             return;
@@ -223,7 +223,7 @@ public class AI.AgentsSection : Gtk.Box {
         watch (entry.id, entry.state);
     }
 
-    // The terminal runs on its own, so look again until this agent's state is different, for a few minutes at most
+    // The terminal runs on its own, so look again until this agent has got further, for a few minutes at most
     private void watch (string id, string was) {
         if (watch_id != 0) Source.remove (watch_id);
         var polls = 0;
@@ -231,8 +231,8 @@ public class AI.AgentsSection : Gtk.Box {
             polls++;
             refresh.begin ((o, r) => {
                 refresh.end (r);
-                foreach (var e in entries) {
-                    if (e.id == id && e.state != was) polls = 1000;
+                foreach (var e in agents) {
+                    if (e.id == id && AI.AgentList.watch_done (was, e.state)) polls = 1000;
                 }
             });
             if (polls >= 45 || polls >= 1000) {

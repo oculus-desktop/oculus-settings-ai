@@ -6,6 +6,13 @@ tools_test = executable(
 )
 test('tools-model', tools_test)
 
+agent_list_test = executable(
+    'agent-list-test',
+    files('AgentListTest.vala', meson.project_source_root() / 'src' / 'AgentList.vala'),
+    dependencies: [dependency('glib-2.0'), dependency('gobject-2.0')],
+)
+test('agent-list', agent_list_test)
+
 # The whole page against a fake model service, on D-Bus and on its socket, and a fake oculus-agent
 test_schemas = custom_target(
     'gschemas.compiled',
@@ -25,7 +32,7 @@ page_test = executable(
     install: false,
 )
 
-foreach area : ['general', 'models', 'providers', 'tools']
+foreach area : ['general', 'agent-defaults', 'models', 'providers', 'tools']
     test(area, page_test,
         args: [area],
         depends: test_schemas,

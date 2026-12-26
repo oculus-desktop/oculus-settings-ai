@@ -170,20 +170,19 @@ void test_agent_defaults () {
 
     write_file ("agents.json", """[{"id":"claude","name":"Claude Code","state":"not-installed","local":"yes"}]""");
     section = new AI.AgentsSection ();
-    window = show (section);
+    show (section);
     wait_label (section, "Claude Code");
     dropdown = (Gtk.DropDown) find_all (section, typeof (Gtk.DropDown))[0];
     assert_cmpstr (dropdown_names (dropdown), CompareOperator.EQ, "No agents installed");
     assert_false (dropdown.sensitive);
     assert_cmpstr (agent_settings.get_string ("default-agent"), CompareOperator.EQ, "codex");
-    window.destroy ();
 }
 
 void test_general () {
     var plug = new AI.Plug ();
     var page = (AI.Page) plug.get_widget ();
     assert_true (page == plug.get_widget ());
-    var window = show (page);
+    show (page);
     var agent_settings = new Settings ("com.oculusdesktop.agent");
     var ai_settings = new Settings ("com.oculusdesktop.ai");
     var stack = (Gtk.Stack) find_all (page, typeof (Gtk.Stack))[0];
@@ -253,7 +252,6 @@ void test_general () {
     plug.search_callback ("models");
     spin (100);
     assert_null (label_with (stack.visible_child, "AI Features Are Off"));
-    window.destroy ();
 }
 
 const string CATALOG = """{"models":[
@@ -284,7 +282,7 @@ void test_models () {
                               "mirror_sha256":"bbbbbbbbbbbb"}]""";
 
     var page = new AI.ModelsPage ();
-    var window = show (page);
+    show (page);
     wait_label (page, "Test GPU");
     assert_nonnull (label_with (page, "an AI accelerator (NPU)"));
     assert_nonnull (label_with (page, "It is on battery"));
@@ -353,7 +351,6 @@ void test_models () {
     press (row_titled (page, "Graphics"), "Remove");
     wait_call ("Remove gpu");
     wait_until (() => button_labelled (row_titled (page, "Graphics"), "Install") != null);
-    window.destroy ();
 }
 
 const string PROVIDERS = """{"enabled":true,"allowed":false,"providers":[
@@ -366,7 +363,7 @@ void test_providers () {
                           "cloud:gemini","cloud:claude","cloud:openai","cloud:xai","cloud:new","local"]},
                           "com.example.Notes":{"policy":"never","consent":[]}}""";
     var page = new AI.ProvidersPage ();
-    var window = show (page);
+    show (page);
     wait_label (page, "A parent has not allowed cloud providers");
     var openai = row_titled (page, "GPT");
     assert_nonnull (label_with (openai, "No key yet"));
@@ -464,7 +461,6 @@ void test_providers () {
     wait_call ("POST /oculus/v1/prefs?app=com.example.Notes {\"policy\":\"ask\"}");
     press (mail, "Ask Again");
     wait_call ("POST /oculus/v1/prefs?app=com.example.Mail {\"consent_clear\":true}");
-    window.destroy ();
 }
 
 void test_tools () {
@@ -479,7 +475,7 @@ void test_tools () {
     settings.set_value ("tool-permissions", new Variant.parsed ("{'com.example.Mail|mail.write': 'allow'}"));
 
     var section = new AI.ToolsSection (dir);
-    var window = show (section);
+    show (section);
     assert_nonnull (label_with (row_titled (section, "Send"), "It changes things, and you can undo it."));
     assert_nonnull (label_with (row_titled (section, "Purge"), "It changes things."));
     assert_nonnull (label_with (row_titled (section, "Read message"), "Reads"));
@@ -501,7 +497,38 @@ void test_tools () {
     section.rebuild ();
     spin (100);
     assert_nonnull (label_with (section, "No Tools Yet"));
-    window.destroy ();
+}
+
+void remove_tree (string path) {
+    if (FileUtils.test (path, FileTest.IS_DIR) && !FileUtils.test (path, FileTest.IS_SYMLINK)) {
+        try {
+            var dir = Dir.open (path);
+            unowned string? name;
+            while ((name = dir.read_name ()) != null) {
+                remove_tree (Path.build_filename (path, name));
+            }
+        } catch (FileError e) {
+            error (e.message);
+        }
+    }
+    FileUtils.remove (path);
+}
+
+/* The fixture: the stand-in programs in the temporary home. Its path was set up in main, before GLib read it. */
+void page_up () {
+    stand_in_agent ();
+    Calls.clear ();
+    Calls.refuse = "";
+}
+
+/* Closes the windows the case left open and removes the home */
+void page_down () {
+    foreach (var top in Gtk.Window.list_toplevels ()) {
+        if (top is Gtk.Window && top.visible) {
+            ((Gtk.Window) top).destroy ();
+        }
+    }
+    remove_tree (home);
 }
 
 int main (string[] args) {
@@ -522,7 +549,6 @@ int main (string[] args) {
     Environment.set_variable ("XDG_CONFIG_HOME", Path.build_filename (home, "config"), true);
     var socket = Path.build_filename (home, "api.sock");
     Environment.set_variable ("OCULUS_MODELS_SOCKET", socket, true);
-    stand_in_agent ();
 
     var display = Environment.get_variable ("DISPLAY"); // up () unsets it
     var bus = new TestDBus (TestDBusFlags.NONE);
@@ -543,13 +569,15 @@ int main (string[] args) {
     FakeSocket.start (socket);
     Adw.init ();
 
+    var suite = new TestSuite ("ai");
     switch (area) {
-        case "general": Test.add_func ("/ai/general", test_general); break;
-        case "agent-defaults": Test.add_func ("/ai/agent-defaults", test_agent_defaults); break;
-        case "models": Test.add_func ("/ai/models", test_models); break;
-        case "providers": Test.add_func ("/ai/providers", test_providers); break;
-        default: Test.add_func ("/ai/tools", test_tools); break;
+        case "general": suite.add (new TestCase ("general", page_up, test_general, page_down)); break;
+        case "agent-defaults": suite.add (new TestCase ("agent-defaults", page_up, test_agent_defaults, page_down)); break;
+        case "models": suite.add (new TestCase ("models", page_up, test_models, page_down)); break;
+        case "providers": suite.add (new TestCase ("providers", page_up, test_providers, page_down)); break;
+        default: suite.add (new TestCase ("tools", page_up, test_tools, page_down)); break;
     }
+    TestSuite.get_root ().add_suite ((owned) suite);
 
     var result = Test.run ();
     Process.exit (result); // disposing of the TestDBus would wait half a minute
